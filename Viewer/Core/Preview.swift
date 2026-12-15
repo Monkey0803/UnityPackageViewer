@@ -62,6 +62,10 @@ enum Preview: Sendable {
                     if !truncated, ["md","markdown"].contains(ext), let rendered = DocumentPreview.markdown(raw) {
                         return .markdown(rendered, raw)
                     }
+                    if DocumentPreview.jsonLinesExtensions.contains(ext) {
+                        return .text(raw, formatted: DocumentPreview.jsonLines(raw, truncated: truncated),
+                                     truncated: truncated)
+                    }
                     if !truncated, ["json","asmdef","asmref"].contains(ext),
                        let json = try? JSONSerialization.jsonObject(with: data),
                        let pretty = try? JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted,.sortedKeys,.withoutEscapingSlashes]) {

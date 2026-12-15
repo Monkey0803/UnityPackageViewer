@@ -23,6 +23,20 @@ final class Session: ObservableObject {
     @Published var parents = [Location]()
     @Published var expanded = Set<String>()
 
+    @Published private(set) var loadingName: String?
+    private(set) var loadingStarted = ContinuousClock.now
+
+    func copyForWindow() -> Session {
+        let copy = Session()
+        copy.archive = archive
+        copy.nodes = nodes
+        copy.selection = selection
+        copy.parents = parents
+        copy.expanded = expanded
+        copy.query = query
+        return copy
+    }
+
     func back(to index: Int) {
         guard busy == nil, parents.indices.contains(index) else { return }
         let location = parents[index]
@@ -51,6 +65,9 @@ final class Session: ObservableObject {
 
     func load(_ url: URL, nested: Resource? = nil) {
         guard busy == nil else { return }
+        error = nil
+        loadingStarted = .now
+        loadingName = nested?.name ?? url.lastPathComponent
         busy = "正在读取资源…"
         let current = archive
         let work = Task.detached(priority: .userInitiated) {
@@ -60,7 +77,7 @@ final class Session: ObservableObject {
             return (a, Node.tree(a.entries))
         }
         operation = Task {
-            defer { busy = nil; operation = nil }
+            defer { busy = nil; loadingName = nil; operation = nil }
             do {
                 let (a,tree) = try await withTaskCancellationHandler { try await work.value }
                     onCancel: { work.cancel() }
@@ -121,6 +138,16 @@ final class Session: ObservableObject {
     }
 }
 
+struct ArchiveSummary: View {
+    let archive: Archive
+
+    var body: some View {
+        HStack {
+            Text("\(archive.fileCount) 个文件  ·  \(sizeText(archive.fileSize))")
+        }.foregroundStyle(.secondary)
+    }
+}
+
 struct Browser: View {
     @ObservedObject var session: Session
     let open: () -> Void
@@ -130,47 +157,19 @@ struct Browser: View {
     var body: some View {
         VStack(spacing: 0) {
             if let a = session.archive {
-                if !session.parents.isEmpty {
-                    ScrollView(.horizontal) {
-                        HStack {
-                            ForEach(session.parents.indices, id: \.self) { i in
-                                Button(session.parents[i].archive.displayName) { session.back(to: i) }
-                                    .buttonStyle(.link)
-                                Image(systemName: "chevron.right").foregroundStyle(.secondary)
-                            }
-                            Text(a.displayName).bold()
-                        }.padding(.horizontal).padding(.vertical, 6)
-                    }
-                    Divider()
-                }
+                ArchiveTrail(session: session)
                 NavigationSplitView {
-                    List(selection: $session.selection) {
-                        if session.query.isEmpty {
-                            ForEach(session.nodes) { node in branch(node) }
-                        } else {
-                            ForEach(a.entries.filter { $0.path.localizedCaseInsensitiveContains(session.query) }) { entry in
-                                row(entry.name, entry.path, entry.folder)
-                            }
-                        }
-                    }
-                    .listStyle(.sidebar)
+                    ResourceList(session: session, a: a)
                     .frame(minWidth: 250, idealWidth: 300, maxWidth: 460)
                     .navigationSplitViewColumnWidth(min: 250, ideal: 300, max: 460)
                     .searchable(text: $session.query, placement: .toolbar, prompt: "搜索路径")
                 } detail: {
-                    Group {
-                        if let path = session.selection, let item = a.entries.first(where: { $0.path == path }) {
-                            Inspector(archive: a, item: item, reveal: session.reveal).id(item.id)
-                        } else if let path = session.selection {
-                            ContentUnavailableView((path as NSString).lastPathComponent, systemImage: "folder",
-                                description: Text("\(a.selection(path).filter { !$0.folder }.count) 个文件"))
-                        } else { ContentUnavailableView("选择资源以预览", systemImage: "doc.text.magnifyingglass") }
-                    }.frame(minWidth: 460,maxWidth: .infinity,maxHeight: .infinity)
+                    ResourceDetail(session: session, a: a)
+                        .frame(minWidth: 460,maxWidth: .infinity,maxHeight: .infinity)
                 }.id(ObjectIdentifier(a))
                 Divider()
                 HStack {
-                    Text("\(a.fileCount) 个文件  ·  \(sizeText(a.fileSize))")
-                        .foregroundStyle(.secondary)
+                    ArchiveSummary(archive: a)
                     Spacer()
                     Button("导出所选") { session.export(session.selection) }.disabled(session.selection == nil)
                 }.padding(.horizontal,16).padding(.vertical,8)
@@ -206,7 +205,7 @@ struct Browser: View {
         }
         .contentShape(Rectangle())
         .onDrop(of: [.fileURL], isTargeted: $hovering) { providers in
-            guard session.busy == nil, let provider = providers.first else { return false }
+            guard session.busy == nil, providers.count == 1, let provider = providers.first else { return false }
             PackageDrop.receive(provider) { result in
                 switch result {
                 case .success(let url): session.load(url)
@@ -225,6 +224,59 @@ struct Browser: View {
 
     func present<T>(_ binding: Binding<T?>) -> Binding<Bool> {
         Binding(get: { binding.wrappedValue != nil },set: { if !$0 { binding.wrappedValue = nil } })
+    }
+}
+
+struct ArchiveTrail: View {
+    @ObservedObject var session: Session
+
+    var body: some View {
+        if let a = session.archive, !session.parents.isEmpty {
+            ScrollView(.horizontal) {
+                HStack {
+                    ForEach(session.parents.indices, id: \.self) { i in
+                        Button(session.parents[i].archive.displayName) { session.back(to: i) }
+                            .buttonStyle(.link)
+                        Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                    }
+                    Text(a.displayName).bold()
+                }.padding(.horizontal).padding(.vertical, 6)
+            }
+            Divider()
+        }
+    }
+}
+
+struct ResourceDetail: View {
+    @ObservedObject var session: Session
+    let a: Archive
+
+    var body: some View {
+        if let path = session.selection, let item = a.entries.first(where: { $0.path == path }) {
+            Inspector(archive: a, item: item, reveal: session.reveal).id(item.id)
+        } else if let path = session.selection {
+            ContentUnavailableView((path as NSString).lastPathComponent, systemImage: "folder",
+                description: Text("\(a.selection(path).filter { !$0.folder }.count) 个文件"))
+        } else { ContentUnavailableView("选择资源以预览", systemImage: "doc.text.magnifyingglass") }
+    }
+}
+
+struct ResourceList: View {
+    @ObservedObject var session: Session
+    let a: Archive
+    var allowsExport = true
+
+    var body: some View {
+        List(selection: $session.selection) {
+            if session.query.isEmpty {
+                ForEach(session.nodes) { node in branch(node) }
+            } else {
+                ForEach(a.entries.filter { $0.path.localizedCaseInsensitiveContains(session.query) }) { entry in
+                    row(entry.name, entry.path, entry.folder)
+                }
+            }
+        }
+        .listStyle(.sidebar)
     }
 
     func branch(_ node: Node) -> AnyView {
@@ -254,8 +306,15 @@ struct Browser: View {
             if nested { session.enter(path) }
         }).tag(path).help(path).contextMenu {
             if nested { Button("进入归档") { session.enter(path) } }
-            Button("导出…") { session.export(path) }
+            if allowsExport { Button("导出…") { session.export(path) } }
             Button("复制原始路径") { copyPath(path) }
         }
     }
+}
+
+@MainActor
+func choosePackage(_ action: (URL) -> Void) {
+    let panel = NSOpenPanel()
+    panel.allowedContentTypes = ArchiveFormat.types
+    if panel.runModal() == .OK, let url = panel.url { action(url) }
 }

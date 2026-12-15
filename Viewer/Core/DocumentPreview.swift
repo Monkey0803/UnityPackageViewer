@@ -80,3 +80,81 @@ enum DocumentPreview {
         return rendered
     }
 }
+
+extension DocumentPreview {
+    static let jsonLinesExtensions: Set<String> = ["jsonl", "ndjson"]
+
+    static func jsonLines(_ raw: String, truncated: Bool) -> String? {
+        // Split on the LF byte so CRLF and literal Unicode line separators in strings are unambiguous.
+        let bytes = raw.utf8
+        var start = bytes.startIndex
+        var output = [UInt8]()
+        var hasValidRecord = false
+        while start < bytes.endIndex {
+            guard !Task.isCancelled else { return nil }
+            let end = bytes[start...].firstIndex(of: 10) ?? bytes.endIndex
+            if end == bytes.endIndex && truncated { break }
+            var line = bytes[start..<end]
+            if line.last == 13 { line = line.dropLast() }
+            start = end == bytes.endIndex ? end : bytes.index(after: end)
+            guard let first = line.first(where: { $0 != 32 && $0 != 9 }) else { continue }
+            if !output.isEmpty { output.append(contentsOf: [10, 10]) }
+            // Use Foundation for validation only. Reserializing would change key order,
+            // duplicate keys, numeric precision and the spelling of escape sequences.
+            let parsed = autoreleasepool {
+                (try? JSONSerialization.jsonObject(with: Data(line), options: .fragmentsAllowed)) != nil
+            }
+            if parsed { hasValidRecord = true }
+            if parsed && (first == UInt8(ascii: "{") || first == UInt8(ascii: "[")) {
+                guard indentJSON(line, into: &output) else { return nil }
+            } else {
+                output.append(contentsOf: line)
+            }
+            if output.count > maxJSONLinesBytes { return nil }
+        }
+        return hasValidRecord ? String(decoding: output, as: UTF8.self) : nil
+    }
+
+    // Deeply nested arrays can expand far beyond the 1 MiB input limit.
+    private static let maxJSONLinesBytes = 4 << 20
+
+    private static func indentJSON(_ line: Substring.UTF8View, into output: inout [UInt8]) -> Bool {
+        var depth = 0
+        var quoted = false
+        var escaped = false
+        var afterOpen = false
+        func newline() {
+            output.append(10)
+            output.append(contentsOf: repeatElement(32, count: depth * 2))
+        }
+        for (index, byte) in line.enumerated() {
+            if index.isMultiple(of: 4096) && Task.isCancelled { return false }
+            guard output.count <= maxJSONLinesBytes else { return false }
+            if quoted {
+                output.append(byte)
+                if escaped { escaped = false }
+                else if byte == UInt8(ascii: "\\") { escaped = true }
+                else if byte == UInt8(ascii: "\"") { quoted = false }
+                continue
+            }
+            if byte == 32 || byte == 9 || byte == 13 { continue }
+            let closing = byte == UInt8(ascii: "}") || byte == UInt8(ascii: "]")
+            if closing {
+                depth -= 1
+                if !afterOpen { newline() }
+            } else if afterOpen {
+                newline()
+            }
+            afterOpen = false
+            output.append(byte)
+            switch byte {
+            case UInt8(ascii: "{"), UInt8(ascii: "["): depth += 1; afterOpen = true
+            case UInt8(ascii: "\""): quoted = true
+            case UInt8(ascii: ","): newline()
+            case UInt8(ascii: ":"): output.append(32)
+            default: break
+            }
+        }
+        return true
+    }
+}

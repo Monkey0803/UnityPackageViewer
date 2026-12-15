@@ -178,3 +178,74 @@ extension WindowDropTests {
     XCTAssertFalse(first.archive === second.archive)
   }
 }
+
+extension WindowDropTests {
+  func testMenuBarDragAcceptanceAndExit() throws {
+    _ = NSApplication.shared
+    let target = window()
+    defer { target.close() }
+    let icon = PackageIcon(frame: NSRect(x: 0, y: 0, width: 32, height: 22))
+    target.contentView = icon
+    var accepted = [URL]()
+    icon.accept = { accepted.append($0) }
+    let file = URL(fileURLWithPath: "/tmp/test.aar")
+    let info = DropInfoFixture(target, point: .zero, url: file)
+    defer { info.draggingPasteboard.releaseGlobally() }
+    XCTAssertEqual(icon.draggingEntered(info), .copy)
+    XCTAssertTrue(icon.hovering)
+    icon.draggingExited(info)
+    XCTAssertFalse(icon.hovering)
+    XCTAssertTrue(accepted.isEmpty)
+    XCTAssertTrue(icon.performDragOperation(info))
+    XCTAssertFalse(icon.hovering)
+    icon.available = { false }
+    XCTAssertEqual(icon.draggingUpdated(info), [])
+    XCTAssertFalse(icon.performDragOperation(info))
+    icon.available = { true }
+    info.draggingPasteboard.clearContents()
+    info.draggingPasteboard.writeObjects([file as NSURL, file as NSURL])
+    XCTAssertEqual(icon.draggingEntered(info), [])
+    XCTAssertFalse(icon.performDragOperation(info))
+    for bad in ["file:///tmp/test.txt", "file:///tmp/test.zip/", "https://example.org/test.zip"] {
+      info.draggingPasteboard.clearContents()
+      info.draggingPasteboard.setString(bad, forType: .fileURL)
+      XCTAssertEqual(icon.draggingEntered(info), [])
+      XCTAssertFalse(icon.performDragOperation(info))
+    }
+    XCTAssertEqual(accepted, [file])
+  }
+
+  func testQuickPreviewAndFailedReplacement() async throws {
+    _ = NSApplication.shared
+    let sample = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .deletingLastPathComponent().appendingPathComponent("mn_test1210.unitypackage")
+    try XCTSkipUnless(FileManager.default.fileExists(atPath: sample.path))
+    let target = window()
+    defer { target.close() }
+    let session = Session()
+    session.load(sample)
+    await session.operation?.value
+    let original = try XCTUnwrap(session.archive)
+    let host = NSHostingView(rootView: QuickPreview(session: session, settings: AppSettings(),
+      menu: nil, animated: true, anchor: .top).frame(width: 820, height: 540))
+    target.contentView = host
+    for _ in 0..<100 {
+      target.layoutIfNeeded()
+      if visibleCenter(of: NSTextView.self, in: host) != nil { break }
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    XCTAssertNotNil(visibleCenter(of: NSTextView.self, in: host))
+    XCTAssertNotNil(visibleCenter(of: NSOutlineView.self, in: host))
+    session.load(sample.appendingPathExtension("missing.zip"))
+    await session.operation?.value
+    XCTAssertNotNil(session.error)
+    XCTAssertTrue(session.archive === original)
+    XCTAssertNil(session.loadingName)
+    XCTAssertNil(session.busy)
+    session.load(sample)
+    session.operation?.cancel()
+    await session.operation?.value
+    XCTAssertNil(session.error)
+    XCTAssertTrue(session.archive === original)
+  }
+}

@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 import Foundation
 
@@ -328,6 +329,14 @@ extension PackLensTests {
         XCTAssertEqual(session.archive?.format,.jar)
         XCTAssertEqual(session.selection,"demo/A.class")
         XCTAssertEqual(session.parents.count,1)
+        let copy = session.copyForWindow()
+        XCTAssertTrue(copy.archive === session.archive)
+        XCTAssertEqual(copy.selection, session.selection)
+        XCTAssertEqual(copy.expanded, session.expanded)
+        copy.back(to: 0)
+        XCTAssertEqual(copy.query, "classes")
+        XCTAssertEqual(copy.selection, "lib/classes.jar")
+        XCTAssertEqual(session.archive?.format, .jar)
         session.back(to: 0)
         XCTAssertEqual(session.archive?.format,.aar)
         XCTAssertEqual(session.selection,"lib/classes.jar")
@@ -389,5 +398,129 @@ extension PackLensTests {
         let url = try package("traversal.tar", files: ["file":Data()])
         _ = try tar(["-cf",url.path,"-s",",^dir,../dir,","-C",temp.path,"dir"])
         XCTAssertThrowsError(try Archive(url)) { XCTAssertTrue($0.localizedDescription.contains("路径")) }
+    }
+}
+
+extension PackLensTests {
+    func testJSONLinesArchivePreview() throws {
+        let record = #"{"type":"message","payload":{"text":"中文\n\"[],{}\":\\\u0041","items":[{},true,null,1.20e+10]},"id":123456789012345678901}"#
+        let raw = record + "\r\n \r\n  invalid {\r\n[1,2]\nfalse"
+        let expected = #"""
+        {
+          "type": "message",
+          "payload": {
+            "text": "中文\n\"[],{}\":\\\u0041",
+            "items": [
+              {},
+              true,
+              null,
+              1.20e+10
+            ]
+          },
+          "id": 123456789012345678901
+        }
+
+          invalid {
+
+        [
+          1,
+          2
+        ]
+
+        false
+        """#
+        let files = ["rollout.JSONL": Data(raw.utf8), "events.ndjson": Data(raw.utf8)]
+        let archive = try Archive(package("sessions.zip", files: files))
+        for item in archive.entries where !item.folder {
+            let slice = try XCTUnwrap(item.asset)
+            guard case .text(let original, let formatted, false) = Preview.load(archive, slice, name: item.name)
+            else { return XCTFail(item.name) }
+            XCTAssertEqual(original, raw)
+            XCTAssertEqual(formatted, expected)
+            XCTAssertEqual(archive.read(slice), files[item.name])
+        }
+        XCTAssertNil(DocumentPreview.jsonLines(" \ninvalid", truncated: false))
+    }
+
+    func testTruncatedJSONLines() throws {
+        let first = #"{"event":"start"}"#
+        let raw = first + "\n{\"long\":\"" + String(repeating: "中", count: 400_000) + "\"}"
+        let archive = try Archive(package("logs.zip", files: ["log.jsonl": Data(raw.utf8)]))
+        let item = try XCTUnwrap(archive.entries.first { !$0.folder })
+        guard case .text(let original, let formatted, true) =
+            Preview.load(archive, try XCTUnwrap(item.asset), name: item.name) else { return XCTFail() }
+        XCTAssertEqual(formatted, "{\n  \"event\": \"start\"\n}")
+        XCTAssertTrue(original.hasPrefix(first + "\n{\"long\":"))
+        XCTAssertTrue((1048573...1048576).contains(original.utf8.count))
+        XCTAssertNil(DocumentPreview.jsonLines(first, truncated: true))
+        let deep = String(repeating: "[", count: 100) + String(repeating: "0,", count: 22000)
+            + "0" + String(repeating: "]", count: 100)
+        XCTAssertNil(DocumentPreview.jsonLines(deep, truncated: false))
+    }
+
+    @MainActor
+    func testJSONTokenColors() {
+        let raw = #"{"url":"https://example.org/\"false\"/123","count":-3.5e+2,"enabled":true,"empty":null}"#
+        for language in ["json", "jsonl", "ndjson"] {
+            let text = NSMutableAttributedString(string: raw)
+            TextPane.highlight(text, language: language)
+            func color(_ value: String) -> NSColor? {
+                let index = (raw as NSString).range(of: value).location
+                return text.attribute(.foregroundColor, at: index, effectiveRange: nil) as? NSColor
+            }
+            XCTAssertEqual(color("url"), .systemBlue)
+            XCTAssertEqual(color("//"), .systemRed)
+            XCTAssertEqual(color("false"), .systemRed)
+            XCTAssertEqual(color("123"), .systemRed)
+            XCTAssertEqual(color("count"), .systemBlue)
+            XCTAssertEqual(color("e+2"), .systemOrange)
+            XCTAssertEqual(color("true"), .systemPurple)
+            XCTAssertEqual(color("null"), .systemTeal)
+        }
+    }
+}
+
+extension PackLensTests {
+    @MainActor
+    func testJSONLinesInBothViewers() async throws {
+        _ = NSApplication.shared
+        let record = #"{"type":"message","payload":{"text":"中文 https://example.org/a\n\"quote\"","id":42}}"#
+        let raw = String(repeating: record + "\n", count: 3800)
+        let url = try package("sessions.zip", files: ["rollout.jsonl": Data(raw.utf8)])
+        let session = Session()
+        session.load(url)
+        await session.operation?.value
+        XCTAssertNil(session.error)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 820, height: 540),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        func findText(_ view: NSView) -> NSTextView? {
+            if let text = view as? NSTextView, !text.isFieldEditor { return text }
+            for child in view.subviews {
+                if let text = findText(child) { return text }
+            }
+            return nil
+        }
+        let hosts: [NSView] = [
+            NSHostingView(rootView: Browser(session: session, open: {})),
+            NSHostingView(rootView: QuickPreview(session: session.copyForWindow(), settings: AppSettings(),
+                                                menu: nil, animated: false, anchor: .top))
+        ]
+        for host in hosts {
+            window.contentView = host
+            for _ in 0..<150 {
+                window.layoutIfNeeded()
+                if findText(host)?.string.hasPrefix("{\n") == true { break }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            let text = try XCTUnwrap(findText(host))
+            XCTAssertTrue(text.string.hasPrefix("{\n  \"type\": \"message\""))
+            XCTAssertTrue(text.string.contains("}\n\n{\n"))
+            XCTAssertTrue(text.usesFindBar)
+            let last = (text.string as NSString).range(of: "中文", options: .backwards)
+            XCTAssertNotEqual(last.location, NSNotFound)
+            if last.location != NSNotFound { text.scrollRangeToVisible(last) }
+        }
     }
 }

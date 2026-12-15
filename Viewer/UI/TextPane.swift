@@ -36,6 +36,41 @@ struct TextPane: NSViewRepresentable {
                 numbers, strings, (comment, .systemGreen)]
     }
 
+    // Match a whole string before looking for keywords or numbers. In particular,
+    // URLs and escaped quotes in log messages must not start comments.
+    private static let jsonTokens = try! NSRegularExpression(pattern:
+        #"("(?:[^"\\\r\n]++|\\[^\r\n])*+(?:"|(?=[\r\n]|\z)))([ \t]*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false)\b|\bnull\b"#)
+
+    static func highlight(_ text: NSMutableAttributedString, language: String) {
+        let range = NSRange(location: 0, length: min(131072, text.length))
+        let source = text.string
+        if DocumentPreview.jsonLinesExtensions.contains(language) || ["json","asmdef","asmref"].contains(language) {
+            jsonTokens.enumerateMatches(in: source, range: range) { match, _, _ in
+                guard let match else { return }
+                let color: NSColor
+                var token = match.range
+                if match.range(at: 1).location != NSNotFound {
+                    token = match.range(at: 1)
+                    color = match.range(at: 2).location == NSNotFound ? .systemRed : .systemBlue
+                } else if match.range(at: 3).location != NSNotFound {
+                    color = .systemOrange
+                } else if match.range(at: 4).location != NSNotFound {
+                    color = .systemPurple
+                } else {
+                    color = .systemTeal
+                }
+                text.addAttribute(.foregroundColor, value: color, range: token)
+            }
+            return
+        }
+        for (pattern,color) in rules(language) {
+            let regex = try! NSRegularExpression(pattern: pattern)
+            regex.enumerateMatches(in: source, range: range) { match, _, _ in
+                if let r = match?.range { text.addAttribute(.foregroundColor, value: color, range: r) }
+            }
+        }
+    }
+
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSTextView.scrollableTextView()
         let view = scroll.documentView as! NSTextView
@@ -56,12 +91,7 @@ struct TextPane: NSViewRepresentable {
         let font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
         let text = NSMutableAttributedString(string: content, attributes: [.font: font, .foregroundColor: NSColor.textColor])
         if numbered {
-            for (pattern,color) in Self.rules(language) {
-                let regex = try! NSRegularExpression(pattern: pattern)
-                regex.enumerateMatches(in: content, range: NSRange(location: 0, length: min(131072, text.length))) { match, _, _ in
-                    if let r = match?.range { text.addAttribute(.foregroundColor, value: color, range: r) }
-                }
-            }
+            Self.highlight(text, language: language)
             let ruler = LineRuler(scrollView: scroll, orientation: .verticalRuler)
             ruler.clientView = view
             ruler.ruleThickness = 60

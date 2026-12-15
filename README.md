@@ -15,13 +15,22 @@
 
 左侧可按路径搜索，右键可复制路径或导出。双击包内归档或点击行尾箭头进入下一层，例如 AAR 中的 classes.jar。点击顶部面包屑返回，恢复选中项、搜索内容及展开状态。
 
+## 菜单栏快速预览
+
+- 单击菜单栏的包裹图标，可打开文件或选择最近的归档。也可从 Finder 把一个支持的本地文件直接拖到图标上。图标高亮后松手，浮窗会展开。系统开启「减少动态效果」时会简化动画。
+- 浮窗支持搜索路径、预览内容、进入嵌套包和返回上层。较慢的读取可取消。点击外部或按 Esc 收起，重新打开时保留浏览状态。点击「关闭文件」释放浮窗中的归档。
+- 选择「在主窗口打开」可带着当前层级、搜索、展开和选中状态继续浏览或导出。主窗口和浮窗之后独立操作。
+- 「显示」菜单和浮窗齿轮均可切换菜单栏图标（默认显示）及「登录时自动启动」（默认关闭）。建议先将 Release 应用放在固定位置。若系统要求批准，请在系统设置的登录项中确认。
+- 登录启动时保留 Dock 图标并收起主窗口。手动启动或点击 Dock 可打开主窗口。关闭所有窗口后仍可使用菜单栏，按 ⌘Q 完全退出。
+
 ## 内容与分析
 
 - 选择支持分析的文件后，通过「分析 / 内容」切换。无法解析或超限时仍可查看原文或十六进制。
 - **Unity** 支持常见文本序列化的 .prefab、.unity、.asset 和 .mat。按 GameObject、Transform 与 RectTransform 引用组织层级，展示组件及属性行。可点击包内可解析的 GUID 引用跳转。不展开外部 Prefab，不渲染场景或模型。
 - **Android** 解析二进制 AXML 格式 AndroidManifest.xml 中的包名、版本、SDK、权限和组件。资源 ID 保留引用值。普通 XML 使用源码预览，AAB 的 protobuf 清单不做结构化解析。
 - **iOS** 选择 Info.plist 查看应用名称、标识、版本、最低系统要求和同目录下的库。支持独立的 .entitlements 属性文件，不提取签名中的权限。
-- **文本** 支持 ⌘F、行号、复制，以及 Swift、Objective-C、C/C++、C#、Shader、Java、Kotlin、Gradle、Lua、Python、JS/TS、Shell、XML 和配置文件的基础高亮。JSON、asmdef、asmref 可切换格式化与原文，Plist 和 Entitlements 可切换属性树与 XML。
+- **文本** 支持 ⌘F、行号、复制，以及 Swift、Objective-C、C/C++、C#、Shader、Java、Kotlin、Gradle、Lua、Python、JS/TS、Shell、XML 和配置文件的基础高亮。JSON、JSONL、NDJSON、asmdef、asmref 可切换格式化与原文，Plist 和 Entitlements 可切换属性树与 XML。
+- **JSONL / NDJSON** 按行格式化，记录间留空行，保留字段顺序、数字精度和转义。无法解析的行原样显示。预览被截断时仅格式化完整行，切换到原文可查看末尾片段。格式化结果超过 4 MiB 时回退到原文。
 - **文档** 支持 CSV/TSV 表格及 Markdown 基础渲染（标题、列表、行内样式和代码），可切回原文。不会加载远程图片。
 - **图片** 沿用 PNG、JPEG、WebP、GIF、TIFF、HEIC、BMP、ICO 静态预览及缩放。音视频和 PDF 仅按普通文件浏览和导出。
 
