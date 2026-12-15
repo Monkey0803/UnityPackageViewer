@@ -51,8 +51,9 @@ struct Inspector: View {
                 Button {
                     copyText(item.path)
                 } label: {
-                    Image(systemName: "doc.on.doc")
+                    ActionIcon("doc.on.doc")
                 }
+                .buttonStyle(.borderless)
                 .help("复制原始路径").accessibilityLabel("复制原始路径")
             }.padding()
             Divider()
@@ -83,14 +84,14 @@ struct Inspector: View {
                             Button {
                                 zoom = max(0.25, zoom / 1.25)
                             } label: {
-                                Image(systemName: "minus.magnifyingglass")
-                            }.help("缩小")
+                                ActionIcon("minus.magnifyingglass")
+                            }.buttonStyle(.borderless).help("缩小").accessibilityLabel("缩小")
                             Button("\(Int(zoom*100))%") { zoom = 1 }.help("恢复原始尺寸")
                             Button {
                                 zoom = min(8, zoom * 1.25)
                             } label: {
-                                Image(systemName: "plus.magnifyingglass")
-                            }.help("放大")
+                                ActionIcon("plus.magnifyingglass")
+                            }.buttonStyle(.borderless).help("放大").accessibilityLabel("放大")
                         default: EmptyView()
                         }
                     }
@@ -207,5 +208,24 @@ private struct DataGrid: View {
                 }
             }
         }
+    }
+}
+
+// Keep the native button/menu press and keyboard feedback.
+struct ActionIcon: View {
+    private let symbol: String
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovering = false
+
+    init(_ symbol: String) { self.symbol = symbol }
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 13))
+            .frame(width: 26, height: 26)
+            .contentShape(Rectangle())
+            .background(.primary.opacity(enabled && hovering ? 0.09 : 0),
+                        in: RoundedRectangle(cornerRadius: 6))
+            .onHover { hovering = $0 }
     }
 }

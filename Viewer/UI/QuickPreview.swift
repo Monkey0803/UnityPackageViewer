@@ -46,6 +46,7 @@ struct QuickPreview: View {
             .animation(fade, value: progress)
         }
         .background(.regularMaterial)
+        .background { InitialWindowFocus().allowsHitTesting(false) }
         .environment(\.colorScheme, settings.scheme ?? systemScheme)
         .scaleEffect(entering && !reduced ? 0.94 : 1, anchor: anchor)
         .offset(y: entering && !reduced ? -8 : 0)
@@ -68,15 +69,15 @@ struct QuickPreview: View {
     @Environment(\.colorScheme) private var systemScheme
 
     private var header: some View {
-        HStack(spacing: 14) {
-            Image(systemName: "shippingbox").foregroundStyle(.tint)
+        HStack(spacing: 8) {
+            PackLensLogo(size: 22)
             Text(session.loadingName ?? session.archive?.displayName ?? "PackLens")
                 .font(.headline).lineLimit(1).truncationMode(.middle)
             Spacer()
             Button { menu?.choose() } label: { Label("打开…", systemImage: "folder") }
                 .disabled(session.busy != nil)
             if session.archive != nil {
-                Button { menu?.reset() } label: { Image(systemName: "xmark.circle") }
+                Button { menu?.reset() } label: { ActionIcon("xmark.circle") }
                     .help("关闭文件").accessibilityLabel("关闭文件").disabled(session.busy != nil)
             }
             Menu {
@@ -89,17 +90,16 @@ struct QuickPreview: View {
                     recent = []
                 }
                 Button("退出 PackLens") { NSApp.terminate(nil) }
-            } label: { Image(systemName: "gearshape") }
+            } label: { ActionIcon("gearshape") }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .accessibilityLabel("设置")
+            .help("设置").accessibilityLabel("设置")
         }.buttonStyle(.borderless).padding(.horizontal, 16).frame(height: 46)
     }
 
     private var welcome: some View {
         VStack(spacing: 12) {
             Spacer()
-            Image(systemName: "shippingbox").font(.system(size: 48, weight: .light))
-                .foregroundStyle(.secondary)
+            PackLensLogo(size: 88)
             Text("拖到菜单栏图标即可预览").font(.title3.weight(.medium))
             Button("打开文件…") { menu?.choose() }.buttonStyle(.borderedProminent).controlSize(.large)
             Spacer()

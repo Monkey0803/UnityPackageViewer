@@ -50,6 +50,14 @@ private final class DropInfoFixture: NSObject, NSDraggingInfo {
 
 @MainActor
 final class WindowDropTests: XCTestCase {
+  private func documentText(in node: NSView) -> NSTextView? {
+    if let text = node as? NSTextView, !text.isFieldEditor { return text }
+    for child in node.subviews {
+      if let found = documentText(in: child) { return found }
+    }
+    return nil
+  }
+
   private func visibleCenter<T: NSView>(of type: T.Type, in view: NSView) -> NSPoint? {
     guard !view.isHidden else { return nil }
     if view is T, !view.visibleRect.isEmpty {
@@ -236,6 +244,20 @@ extension WindowDropTests {
     }
     XCTAssertNotNil(visibleCenter(of: NSTextView.self, in: host))
     XCTAssertNotNil(visibleCenter(of: NSOutlineView.self, in: host))
+    let text = try XCTUnwrap(documentText(in: host))
+    let scroll = try XCTUnwrap(text.enclosingScrollView)
+    let ruler = try XCTUnwrap(scroll.verticalRulerView as? LineRuler)
+    for appearance in [NSAppearance.Name.aqua, NSAppearance.Name.darkAqua] {
+      target.appearance = NSAppearance(named: appearance)
+      target.setContentSize(NSSize(width: 820, height: 540))
+      text.scrollToEndOfDocument(nil)
+      await Task.yield()
+      target.layoutIfNeeded()
+      let gutter = host.convert(ruler.viewport, from: ruler)
+      let body = host.convert(scroll.contentView.bounds, from: scroll.contentView)
+      XCTAssertEqual(gutter.minY, body.minY, accuracy: 1)
+      XCTAssertEqual(gutter.maxY, body.maxY, accuracy: 1)
+    }
     session.load(sample.appendingPathExtension("missing.zip"))
     await session.operation?.value
     XCTAssertNotNil(session.error)
@@ -247,5 +269,78 @@ extension WindowDropTests {
     await session.operation?.value
     XCTAssertNil(session.error)
     XCTAssertTrue(session.archive === original)
+  }
+}
+
+extension WindowDropTests {
+  func testRulerClipsAndTracksWrappedText() async throws {
+    _ = NSApplication.shared
+    let target = window()
+    defer { target.close() }
+    let lines = (1...150).map { $0 == 25 ? String(repeating: "wrapped ", count: 50) : "line \($0)" }
+    let host = NSHostingView(rootView: TextPane(content: lines.joined(separator: "\n")))
+    target.contentView = host
+    target.setContentSize(NSSize(width: 420, height: 210))
+    target.layoutIfNeeded()
+    try await Task.sleep(for: .milliseconds(100))
+    let text = try XCTUnwrap(documentText(in: host))
+    let scroll = try XCTUnwrap(text.enclosingScrollView)
+    let ruler = try XCTUnwrap(scroll.verticalRulerView as? LineRuler)
+    let layout = try XCTUnwrap(text.layoutManager)
+    layout.ensureLayout(for: try XCTUnwrap(text.textContainer))
+    XCTAssertTrue(scroll.clipsToBounds && ruler.clipsToBounds)
+    XCTAssertEqual(ruler.labels(in: ruler.bounds).first?.0, 1)
+    XCTAssertGreaterThanOrEqual(ruler.ruleThickness, 36)
+    XCTAssertLessThan(ruler.ruleThickness, 60)
+    for row in [21, 75, 22, 140, 1, 20] {
+      let location = (text.string as NSString).range(of: "line \(row)\n").location
+      guard location != NSNotFound else { return XCTFail("Missing test row") }
+      let glyph = layout.glyphIndexForCharacter(at: location)
+      let fragment = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+      text.scroll(NSPoint(x: 0, y: fragment.minY + 4))
+      target.layoutIfNeeded()
+      let labels = ruler.labels(in: ruler.bounds)
+      XCTAssertFalse(labels.isEmpty)
+      XCTAssertEqual(Set(labels.map(\.0)).count, labels.count)
+      XCTAssertTrue(labels.allSatisfy { ruler.viewport.intersects($0.1) })
+      let frame = try XCTUnwrap(labels.first { $0.0 == row }?.1)
+      let actual = ruler.convert(frame, to: text)
+      XCTAssertEqual(actual.minY, fragment.minY + text.textContainerOrigin.y, accuracy: 0.5)
+      XCTAssertTrue(ruler.labels(in: ruler.bounds.offsetBy(dx: 0, dy: -ruler.bounds.height)).isEmpty)
+    }
+    host.rootView = TextPane(content: "one\ntwo\nthree")
+    try await Task.sleep(for: .milliseconds(100))
+    target.layoutIfNeeded()
+    XCTAssertEqual(ruler.labels(in: ruler.bounds).map(\.0), [1, 2, 3])
+    ruler.update(String(repeating: "x\n", count: 100000))
+    XCTAssertGreaterThan(ruler.ruleThickness, 50)
+  }
+}
+
+extension WindowDropTests {
+  func testInitialWindowFocusDoesNotOverrideSubsequentNavigation() async throws {
+    _ = NSApplication.shared
+    try XCTSkipIf(NSWorkspace.shared.isVoiceOverEnabled)
+    let target = window()
+    defer { target.close() }
+    let root = try XCTUnwrap(target.contentView)
+    let action = NSButton(title: "设置", target: nil, action: nil)
+    let editor = NSTextView(frame: root.bounds)
+    root.addSubview(action)
+    root.addSubview(editor)
+    let anchor = InitialWindowFocus.Anchor()
+    root.addSubview(anchor)
+    XCTAssertTrue(target.makeFirstResponder(action))
+    try await Task.sleep(for: .milliseconds(20))
+    XCTAssertFalse(target.firstResponder === action)
+    XCTAssertTrue(target.makeFirstResponder(action))
+    target.layoutIfNeeded()
+    try await Task.sleep(for: .milliseconds(20))
+    XCTAssertTrue(target.firstResponder === action)
+    anchor.removeFromSuperview()
+    root.addSubview(anchor)
+    XCTAssertTrue(target.makeFirstResponder(editor))
+    try await Task.sleep(for: .milliseconds(20))
+    XCTAssertTrue(target.firstResponder === editor)
   }
 }

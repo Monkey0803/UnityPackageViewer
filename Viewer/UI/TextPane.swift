@@ -81,6 +81,8 @@ struct TextPane: NSViewRepresentable {
         view.isHorizontallyResizable = false
         view.autoresizingMask = [.width]
         view.textContainer?.widthTracksTextView = true
+        scroll.clipsToBounds = true
+        scroll.contentView.clipsToBounds = true
         scroll.hasHorizontalScroller = false
         scroll.autohidesScrollers = true
         return scroll
@@ -92,12 +94,9 @@ struct TextPane: NSViewRepresentable {
         let text = NSMutableAttributedString(string: content, attributes: [.font: font, .foregroundColor: NSColor.textColor])
         if numbered {
             Self.highlight(text, language: language)
-            let ruler = LineRuler(scrollView: scroll, orientation: .verticalRuler)
-            ruler.clientView = view
-            ruler.ruleThickness = 60
-            ruler.starts = [0]
-            for (offset, ch) in content.utf16.enumerated() where ch == 10 { ruler.starts.append(offset+1) }
-            scroll.verticalRulerView = ruler
+            let ruler = scroll.verticalRulerView as? LineRuler ?? LineRuler(scroll: scroll, text: view)
+            ruler.update(content)
+            if scroll.verticalRulerView !== ruler { scroll.verticalRulerView = ruler }
             scroll.hasVerticalRuler = true
         }
         scroll.rulersVisible = numbered
@@ -107,29 +106,93 @@ struct TextPane: NSViewRepresentable {
     }
 }
 
-private final class LineRuler: NSRulerView {
-    var starts: [Int] = []
+final class LineRuler: NSRulerView {
+    private let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+    private var starts = [0]
+    private let padding: CGFloat = 8
+
+    init(scroll: NSScrollView, text: NSTextView) {
+        super.init(scrollView: scroll, orientation: .verticalRuler)
+        clientView = text
+        clipsToBounds = true
+        scroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(viewportChanged),
+            name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+    }
+
+    required init(coder: NSCoder) { fatalError() }
+
+    @objc private func viewportChanged() { needsDisplay = true }
+
+    func update(_ content: String) {
+        starts = [0]
+        for (offset, ch) in content.utf16.enumerated() where ch == 10 { starts.append(offset + 1) }
+        let width = ("\(starts.count)" as NSString).size(withAttributes: [.font: font]).width
+        ruleThickness = max(36, ceil(width) + 2 * padding)
+        needsDisplay = true
+    }
+
+    // The find bar and scroll bars can occupy part of the scroll view. Only use
+    // the vertical span of the clip view, expressed in ruler coordinates.
+    var viewport: NSRect {
+        guard let clip = scrollView?.contentView else { return .zero }
+        let area = convert(clip.bounds, from: clip)
+        return bounds.intersection(NSRect(x: bounds.minX, y: area.minY, width: bounds.width, height: area.height))
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let area = viewport.intersection(dirtyRect)
+        guard !area.isEmpty else { return }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        area.clip()
+        NSColor.textBackgroundColor.setFill()
+        area.fill()
+        NSColor.separatorColor.setFill()
+        NSRect(x: bounds.maxX - 1, y: area.minY, width: 1, height: area.height).fill()
+        drawHashMarksAndLabels(in: area)
+    }
+
     override func drawHashMarksAndLabels(in rect: NSRect) {
-        guard let view = clientView as? NSTextView, let layout = view.layoutManager,
-              let container = view.textContainer else { return }
-        let visible = view.visibleRect.offsetBy(dx: -view.textContainerOrigin.x, dy: -view.textContainerOrigin.y)
+        let style = NSMutableParagraphStyle()
+        style.alignment = .right
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style
+        ]
+        for (number, frame) in labels(in: rect) {
+            ("\(number)" as NSString).draw(in: frame, withAttributes: attributes)
+        }
+    }
+
+    func labels(in rect: NSRect) -> [(Int, NSRect)] {
+        let area = viewport.intersection(rect)
+        guard !area.isEmpty, let text = clientView as? NSTextView, let layout = text.layoutManager,
+              let container = text.textContainer else { return [] }
+        let origin = text.textContainerOrigin
+        let visible = text.visibleRect.offsetBy(dx: -origin.x, dy: -origin.y)
         let glyphs = layout.glyphRange(forBoundingRect: visible, in: container)
         let chars = layout.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
         var low = 0, high = starts.count
         while low < high {
-            let mid = (low+high)/2
-            if starts[mid] < chars.location { low = mid+1 } else { high = mid }
+            let mid = (low + high) / 2
+            if starts[mid] < chars.location { low = mid + 1 } else { high = mid }
         }
-        for i in low..<starts.count {
-            if starts[i] >= NSMaxRange(chars) { break }
-            let glyph = layout.glyphIndexForCharacter(at: starts[i])
-            let line = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
-            let point = convert(NSPoint(x: 0, y: line.minY + view.textContainerOrigin.y), from: view)
-            let style = NSMutableParagraphStyle()
-            style.alignment = .right
-            ("\(i+1)" as NSString).draw(in: NSRect(x: 0,y: point.y,width: 52,height: 18),
-                withAttributes: [.font:NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular),
-                                 .foregroundColor:NSColor.secondaryLabelColor,.paragraphStyle:style])
+        var result: [(Int, NSRect)] = []
+        for index in low..<starts.count {
+            let offset = starts[index]
+            let line: NSRect
+            if offset == text.textStorage?.length, layout.extraLineFragmentTextContainer === container {
+                line = layout.extraLineFragmentRect
+            } else {
+                guard offset < NSMaxRange(chars) else { break }
+                let glyph = layout.glyphIndexForCharacter(at: offset)
+                line = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            }
+            let frame = convert(line.offsetBy(dx: origin.x, dy: origin.y), from: text)
+            guard frame.maxY > area.minY, frame.minY < area.maxY else { continue }
+            result.append((index + 1, NSRect(x: bounds.minX, y: frame.minY,
+                                           width: bounds.width - padding, height: frame.height)))
         }
+        return result
     }
 }

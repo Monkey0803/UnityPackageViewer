@@ -152,6 +152,19 @@ struct ArchiveSummary: View {
     }
 }
 
+struct PackLensLogo: View {
+    let size: CGFloat
+
+    var body: some View {
+        Image(nsImage: NSApp.applicationIconImage)
+            .renderingMode(.original)
+            .resizable()
+            .scaledToFit()
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
 struct Browser: View {
     @ObservedObject var session: Session
     let open: () -> Void
@@ -179,7 +192,7 @@ struct Browser: View {
                 }.padding(.horizontal,16).padding(.vertical,8)
             } else {
                 VStack(spacing: 14) {
-                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 110,height: 110)
+                    PackLensLogo(size: 110)
                     Text("PackLens").font(.largeTitle.bold())
                     Text("包镜 · 拖入 Unity、Android、iOS 开发包或 ZIP、TAR 归档").foregroundStyle(.secondary)
                     Button("打开文件…", action: open).buttonStyle(.borderedProminent).controlSize(.large).padding(.top,10)
@@ -188,6 +201,7 @@ struct Browser: View {
             }
         }
         .frame(minWidth: 730,minHeight: 440)
+        .background { InitialWindowFocus().allowsHitTesting(false) }
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button(action: open) { Label("打开",systemImage: "folder") }.help("打开文件 (⌘O)")
@@ -304,7 +318,7 @@ struct ResourceList: View {
             if nested {
                 Spacer()
                 Button { session.enter(path) } label: { Image(systemName: "chevron.right.circle") }
-                    .buttonStyle(.borderless).help("进入归档")
+                    .buttonStyle(.borderless).help("进入归档").accessibilityLabel("进入归档")
             }
         }.contentShape(Rectangle()).simultaneousGesture(TapGesture(count: 2).onEnded {
             if nested { session.enter(path) }
@@ -321,4 +335,24 @@ func choosePackage(_ action: (URL) -> Void) {
     let panel = NSOpenPanel()
     panel.allowedContentTypes = ArchiveFormat.types
     if panel.runModal() == .OK, let url = panel.url { action(url) }
+}
+
+// Let Tab enter the key view loop without preselecting an action on presentation.
+struct InitialWindowFocus: NSViewRepresentable {
+    final class Anchor: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window else { return }
+            DispatchQueue.main.async { [weak self, weak window] in
+                guard let window, self?.window === window, !NSWorkspace.shared.isVoiceOverEnabled,
+                      let responder = window.firstResponder as? NSView,
+                      !(responder is NSText), !(responder is NSTextField), !(responder is NSTableView)
+                else { return }
+                window.makeFirstResponder(nil)
+            }
+        }
+    }
+
+    func makeNSView(context: Context) -> Anchor { Anchor() }
+    func updateNSView(_ view: Anchor, context: Context) {}
 }
