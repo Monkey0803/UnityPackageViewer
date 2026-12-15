@@ -1,21 +1,85 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>CFBundleIconFile</key><string>AppIcon</string>
-<key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
-<key>CFBundleLocalizations</key><array><string>zh-Hans</string></array>
-<key>CFBundleDocumentTypes</key><array><dict>
-<key>CFBundleTypeName</key><string>Unity Package</string>
-<key>CFBundleTypeRole</key><string>Viewer</string>
-<key>LSHandlerRank</key><string>$(PACKAGE_HANDLER_RANK)</string>
-<key>LSItemContentTypes</key><array><string>local.unitypackageviewer.unitypackage</string></array>
-<key>CFBundleTypeExtensions</key><array><string>unitypackage</string></array>
-</dict></array>
-<key>UTImportedTypeDeclarations</key><array><dict>
-<key>UTTypeIdentifier</key><string>local.unitypackageviewer.unitypackage</string>
-<key>UTTypeDescription</key><string>Unity Package</string>
-<key>UTTypeConformsTo</key><array><string>public.data</string></array>
-<key>UTTypeTagSpecification</key><dict>
-<key>public.filename-extension</key><array><string>unitypackage</string></array>
-</dict></dict></array>
-</dict></plist>
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>zh_CN</string>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>unitypackage</string>
+			</array>
+			<key>CFBundleTypeName</key>
+			<string>Unity Package</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>$(PACKAGE_HANDLER_RANK)</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>local.unitypackageviewer.unitypackage</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>zip</string>
+				<string>tar</string>
+				<string>tar.gz</string>
+				<string>tgz</string>
+				<string>aar</string>
+				<string>jar</string>
+				<string>apk</string>
+				<string>aab</string>
+				<string>ipa</string>
+			</array>
+			<key>CFBundleTypeName</key>
+			<string>PackLens Archives</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>$(PACKAGE_HANDLER_RANK)</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.zip-archive</string>
+				<string>public.tar-archive</string>
+				<string>org.gnu.gnu-zip-archive</string>
+				<string>org.gnu.gnu-zip-tar-archive</string>
+				<string>com.apple.archive</string>
+				<string>com.sun.java-archive</string>
+				<string>public.android-app-package</string>
+				<string>public.android-app-bundle</string>
+				<string>com.apple.itunes.ipa</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>zh-Hans</string>
+	</array>
+	<key>UTImportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Unity Package</string>
+			<key>UTTypeIdentifier</key>
+			<string>local.unitypackageviewer.unitypackage</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>unitypackage</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
+</dict>
+</plist>

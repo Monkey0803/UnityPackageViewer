@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.example.packlens" android:versionCode="42" android:versionName="1.2">
+    <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="35"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <application android:label="包镜">
+        <activity android:name=".Main"/>
+        <service android:name=".Sync"/>
+        <receiver android:name=".Receiver"/>
+        <provider android:name=".Data" android:authorities="org.example.packlens.data"/>
+    </application>
+</manifest>

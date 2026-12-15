@@ -1,10 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-extension UTType {
-    static let unityPackage = UTType(importedAs: "local.unitypackageviewer.unitypackage", conformingTo: .data)
-}
-
 @MainActor
 final class Session: ObservableObject {
     @Published var archive: Archive?
@@ -17,11 +13,50 @@ final class Session: ObservableObject {
     @Published var query = ""
     var operation: Task<Void,Never>?
 
-    func load(_ url: URL) {
+    struct Location {
+        let archive: Archive
+        let nodes: [Node]
+        let selection: String?
+        let query: String
+        let expanded: Set<String>
+    }
+    @Published var parents = [Location]()
+    @Published var expanded = Set<String>()
+
+    func back(to index: Int) {
+        guard busy == nil, parents.indices.contains(index) else { return }
+        let location = parents[index]
+        parents.removeSubrange(index...)
+        archive = location.archive
+        nodes = location.nodes
+        selection = location.selection
+        query = location.query
+        expanded = location.expanded
+    }
+
+    func reveal(_ path: String) {
+        query = ""
+        selection = path
+        var parent = path
+        while parent.contains("/") {
+            parent = (parent as NSString).deletingLastPathComponent
+            expanded.insert(parent)
+        }
+    }
+
+    func enter(_ path: String) {
+        guard let archive, let item = archive.entries.first(where: { $0.path == path }) else { return }
+        load(archive.source, nested: item)
+    }
+
+    func load(_ url: URL, nested: Resource? = nil) {
         guard busy == nil else { return }
         busy = "正在读取资源…"
+        let current = archive
         let work = Task.detached(priority: .userInitiated) {
-            let a = try Archive(url)
+            let a: Archive
+            if let current, let nested { a = try current.nested(nested) }
+            else { a = try Archive(url) }
             return (a, Node.tree(a.entries))
         }
         operation = Task {
@@ -30,11 +65,25 @@ final class Session: ObservableObject {
                 let (a,tree) = try await withTaskCancellationHandler { try await work.value }
                     onCancel: { work.cancel() }
                 try Task.checkCancellation()
-                query = ""
+                if let current, let nested {
+                    parents.append(Location(archive: current, nodes: nodes, selection: nested.path,
+                                            query: query, expanded: expanded))
+                } else {
+                    parents.removeAll()
+                    NSDocumentController.shared.noteNewRecentDocumentURL(url)
+                }
                 nodes = tree
                 archive = a
-                selection = a.entries.first(where: { !$0.folder })?.path
-                NSDocumentController.shared.noteNewRecentDocumentURL(url)
+                expanded.removeAll()
+                query = ""
+                selection = nil
+                let primary = a.entries.first {
+                    (a.format == .ipa && $0.path.hasPrefix("Payload/") && $0.path.hasSuffix(".app/Info.plist") &&
+                        $0.path.split(separator: "/").count == 3) ||
+                    ([.apk, .aar].contains(a.format) && $0.path == "AndroidManifest.xml") ||
+                    (a.format == .tgz && $0.path == "package/package.json")
+                }
+                if let item = primary ?? a.entries.first(where: { !$0.folder }) { reveal(item.path) }
             } catch is CancellationError {} catch { self.error = error.localizedDescription }
         }
     }
@@ -50,7 +99,8 @@ final class Session: ObservableObject {
         let meta = NSButton(checkboxWithTitle: "同时导出 .meta", target: nil, action: nil)
         let policy = NSPopUpButton()
         policy.addItems(withTitles: Conflict.allCases.map(\.rawValue))
-        let row = NSStackView(views: [meta,NSTextField(labelWithString: "同名文件"),policy])
+        let row = NSStackView(views: [NSTextField(labelWithString: "同名文件"),policy])
+        if a.format == .unitypackage { row.insertArrangedSubview(meta, at: 0) }
         row.spacing = 12
         panel.accessoryView = row
         panel.isAccessoryViewDisclosed = true
@@ -75,11 +125,24 @@ struct Browser: View {
     @ObservedObject var session: Session
     let open: () -> Void
     @State private var hovering = false
-    @State private var expanded = Set<String>()
+
 
     var body: some View {
         VStack(spacing: 0) {
             if let a = session.archive {
+                if !session.parents.isEmpty {
+                    ScrollView(.horizontal) {
+                        HStack {
+                            ForEach(session.parents.indices, id: \.self) { i in
+                                Button(session.parents[i].archive.displayName) { session.back(to: i) }
+                                    .buttonStyle(.link)
+                                Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                            }
+                            Text(a.displayName).bold()
+                        }.padding(.horizontal).padding(.vertical, 6)
+                    }
+                    Divider()
+                }
                 NavigationSplitView {
                     List(selection: $session.selection) {
                         if session.query.isEmpty {
@@ -97,23 +160,16 @@ struct Browser: View {
                 } detail: {
                     Group {
                         if let path = session.selection, let item = a.entries.first(where: { $0.path == path }) {
-                            Inspector(archive: a, item: item).id(item.id)
+                            Inspector(archive: a, item: item, reveal: session.reveal).id(item.id)
                         } else if let path = session.selection {
                             ContentUnavailableView((path as NSString).lastPathComponent, systemImage: "folder",
                                 description: Text("\(a.selection(path).filter { !$0.folder }.count) 个文件"))
                         } else { ContentUnavailableView("选择资源以预览", systemImage: "doc.text.magnifyingglass") }
                     }.frame(minWidth: 460,maxWidth: .infinity,maxHeight: .infinity)
-                }.id(ObjectIdentifier(a)).onChange(of: ObjectIdentifier(a), initial: true) { _,_ in
-                    expanded.removeAll()
-                    var path = session.selection ?? ""
-                    while path.contains("/") {
-                        path = (path as NSString).deletingLastPathComponent
-                        expanded.insert(path)
-                    }
-                }
+                }.id(ObjectIdentifier(a))
                 Divider()
                 HStack {
-                    Text("\(a.entries.filter { !$0.folder }.count) 个文件  ·  \(sizeText(a.entries.reduce(0) { $0 + ($1.asset?.size ?? 0) }))")
+                    Text("\(a.fileCount) 个文件  ·  \(sizeText(a.fileSize))")
                         .foregroundStyle(.secondary)
                     Spacer()
                     Button("导出所选") { session.export(session.selection) }.disabled(session.selection == nil)
@@ -121,8 +177,8 @@ struct Browser: View {
             } else {
                 VStack(spacing: 14) {
                     Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 110,height: 110)
-                    Text("UnityPackage Viewer").font(.largeTitle.bold())
-                    Text("拖入 .unitypackage 文件，浏览和导出资源").foregroundStyle(.secondary)
+                    Text("PackLens").font(.largeTitle.bold())
+                    Text("包镜 · 拖入 Unity、Android、iOS 开发包或 ZIP、TAR 归档").foregroundStyle(.secondary)
                     Button("打开文件…", action: open).buttonStyle(.borderedProminent).controlSize(.large).padding(.top,10)
                     Text("⌘O").foregroundStyle(.tertiary)
                 }.frame(maxWidth: .infinity,maxHeight: .infinity)
@@ -173,8 +229,8 @@ struct Browser: View {
 
     func branch(_ node: Node) -> AnyView {
         if let children = node.children {
-            return AnyView(DisclosureGroup(isExpanded: Binding(get: { expanded.contains(node.id) }, set: {
-                if $0 { expanded.insert(node.id) } else { expanded.remove(node.id) }
+            return AnyView(DisclosureGroup(isExpanded: Binding(get: { session.expanded.contains(node.id) }, set: {
+                if $0 { session.expanded.insert(node.id) } else { session.expanded.remove(node.id) }
             })) {
                 ForEach(children) { child in branch(child) }
             } label: { row(node.name,node.id,true) }.tag(node.id))
@@ -184,11 +240,20 @@ struct Browser: View {
 
     func row(_ name: String,_ path: String,_ folder: Bool) -> some View {
         let ext = (name as NSString).pathExtension
+        let nested = !folder && ArchiveFormat.detect(name) != nil
         return HStack {
             Image(nsImage: NSWorkspace.shared.icon(for: folder ? .folder : (UTType(filenameExtension: ext) ?? .data)))
                 .resizable().frame(width: 17,height: 17)
             Text(verbatim: name).lineLimit(1).truncationMode(.middle)
-        }.tag(path).help(path).contextMenu {
+            if nested {
+                Spacer()
+                Button { session.enter(path) } label: { Image(systemName: "chevron.right.circle") }
+                    .buttonStyle(.borderless).help("进入归档")
+            }
+        }.contentShape(Rectangle()).simultaneousGesture(TapGesture(count: 2).onEnded {
+            if nested { session.enter(path) }
+        }).tag(path).help(path).contextMenu {
+            if nested { Button("进入归档") { session.enter(path) } }
             Button("导出…") { session.export(path) }
             Button("复制原始路径") { copyPath(path) }
         }

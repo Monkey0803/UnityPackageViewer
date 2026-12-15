@@ -15,9 +15,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "1178B1A5203B8EEA8D717562"
-               BuildableName = "UnityPackage Viewer.app"
-               BlueprintName = "UnityPackageViewer"
-               ReferencedContainer = "container:UnityPackageViewer.xcodeproj">
+               BuildableName = "PackLens.app"
+               BlueprintName = "PackLens"
+               ReferencedContainer = "container:PackLens.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
          <BuildActionEntry
@@ -29,9 +29,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "EB9EEAD564587E08DC159FB3"
-               BuildableName = "ViewerTests.xctest"
-               BlueprintName = "ViewerTests"
-               ReferencedContainer = "container:UnityPackageViewer.xcodeproj">
+               BuildableName = "PackLensTests.xctest"
+               BlueprintName = "PackLensTests"
+               ReferencedContainer = "container:PackLens.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -47,9 +47,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "EB9EEAD564587E08DC159FB3"
-               BuildableName = "ViewerTests.xctest"
-               BlueprintName = "ViewerTests"
-               ReferencedContainer = "container:UnityPackageViewer.xcodeproj">
+               BuildableName = "PackLensTests.xctest"
+               BlueprintName = "PackLensTests"
+               ReferencedContainer = "container:PackLens.xcodeproj">
             </BuildableReference>
          </TestableReference>
       </Testables>

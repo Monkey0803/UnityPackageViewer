@@ -25,6 +25,8 @@ struct PropertyNode: Identifiable, Sendable {
 
 enum Preview: Sendable {
     case text(String, formatted: String?, truncated: Bool)
+    case table([[String]], String)
+    case markdown(AttributedString, String)
     case plist(PropertyNode, String)
     case image(CGImage, Int, Int)
     case hex(String, Bool)
@@ -45,7 +47,7 @@ enum Preview: Sendable {
         }
         let data = archive.read(slice, maximum: 1 << 20)
         let truncated = data.count < slice.size
-        if !truncated, ext == "plist",
+        if !truncated, ["plist","entitlements"].contains(ext),
            let value = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
            let xml = try? PropertyListSerialization.data(fromPropertyList: value, format: .xml, options: 0) {
             return .plist(PropertyNode("Root", value), String(decoding: xml, as: UTF8.self))
@@ -53,7 +55,14 @@ enum Preview: Sendable {
         if !data.contains(0) {
             for removed in 0...(truncated ? 3 : 0) {
                 if let raw = String(data: data.dropLast(removed), encoding: .utf8) {
-                    if !truncated, ext == "json",
+                    if !truncated, ["csv","tsv"].contains(ext),
+                       let rows = DocumentPreview.rows(raw, separator: ext == "csv" ? "," : "\t") {
+                        return .table(rows, raw)
+                    }
+                    if !truncated, ["md","markdown"].contains(ext), let rendered = DocumentPreview.markdown(raw) {
+                        return .markdown(rendered, raw)
+                    }
+                    if !truncated, ["json","asmdef","asmref"].contains(ext),
                        let json = try? JSONSerialization.jsonObject(with: data),
                        let pretty = try? JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted,.sortedKeys,.withoutEscapingSlashes]) {
                         return .text(raw, formatted: String(decoding: pretty, as: UTF8.self), truncated: false)

@@ -1,13 +1,13 @@
 import SwiftUI
 
 @main
-struct ViewerApp: App {
+struct PackLensApp: App {
     @AppStorage("appearance") private var appearance = "system"
     @FocusedValue(\.currentSession) var active
     @Environment(\.openWindow) var openWindow
 
     var body: some Scene {
-        WindowGroup("UnityPackage Viewer", for: URL.self) { $url in
+        WindowGroup("PackLens", for: URL.self) { $url in
             ViewerWindow(initial: url)
                 .preferredColorScheme(appearance == "dark" ? .dark : (appearance == "light" ? .light : nil))
         }
@@ -70,7 +70,7 @@ extension FocusedValues {
 @MainActor
 func choosePackage(_ action: (URL) -> Void) {
     let panel = NSOpenPanel()
-    panel.allowedContentTypes = [.unityPackage]
+    panel.allowedContentTypes = ArchiveFormat.types
     if panel.runModal() == .OK, let url = panel.url { action(url) }
 }
 
@@ -86,7 +86,7 @@ struct ViewerWindow: View {
             }
         }
         .focusedSceneValue(\.currentSession,session)
-        .navigationTitle(session.archive?.source.lastPathComponent ?? "UnityPackage Viewer")
+        .navigationTitle(session.archive?.source.lastPathComponent ?? "PackLens")
         .onOpenURL { url in
             if session.archive == nil { session.load(url) } else { openWindow(value: url) }
         }

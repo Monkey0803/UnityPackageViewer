@@ -7,10 +7,10 @@ enum PackageDrop {
         provider.loadDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier) { data, _ in
             let result: Result<URL, ViewerError>
             if let data, let url = URL(dataRepresentation: data, relativeTo: nil),
-               url.isFileURL, url.pathExtension.lowercased() == "unitypackage" {
+               url.isFileURL, ArchiveFormat.detect(url.lastPathComponent) != nil {
                 result = .success(url)
             } else {
-                result = .failure(ViewerError("请拖入本地 .unitypackage 文件"))
+                result = .failure(ViewerError("请拖入支持的本地开发包或压缩包"))
             }
             Task { @MainActor in completion(result) }
         }

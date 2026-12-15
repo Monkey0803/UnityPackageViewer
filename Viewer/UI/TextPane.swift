@@ -2,7 +2,39 @@ import SwiftUI
 
 struct TextPane: NSViewRepresentable {
     let content: String
+    var language = ""
     var numbered = true
+
+    static func rules(_ language: String) -> [(String, NSColor)] {
+        let strings = (#""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'"#, NSColor.systemRed)
+        let numbers = (#"\b\d+(\.\d+)?\b"#, NSColor.systemOrange)
+        switch language {
+        case "xml","xib","storyboard":
+            return [(#"</?[\w:.-]+"#, .systemPurple), (#"[\w:.-]+(?=\s*=)"#, .systemBlue),
+                    strings, (#"(?s)<!--.*?-->"#, .systemGreen)]
+        case "yaml","yml","ini","toml","properties","xcconfig","meta","prefab","unity","asset","mat":
+            return [(#"(?m)^[ \t-]*[\w.-]+[ \t]*[:=]|\[[^\]\n]+\]"#, .systemBlue), numbers,
+                    strings, (#"(?m)(?:#|;|//).*$"#, .systemGreen)]
+        default: break
+        }
+        let extra: String
+        switch language {
+        case "swift": extra = "actor|extension|protocol|guard|some|let|func|enum|async|await|struct|nil"
+        case "kt","kts","gradle": extra = "fun|val|when|object|data|suspend|implementation|plugins|dependencies"
+        case "cs": extra = "using|namespace|internal|override|delegate|async|await|struct|sealed"
+        case "java": extra = "extends|implements|throws|final|synchronized|abstract|enum"
+        case "shader","hlsl","cginc": extra = "Shader|Pass|SubShader|Properties|float[234]?|sampler2D|half|uniform"
+        case "m","mm","h","cpp","c": extra = "include|define|interface|implementation|property|end|struct|typedef|unsigned|namespace|template|auto"
+        case "py": extra = "def|from|as|elif|True|False|None|lambda|yield|with"
+        case "lua": extra = "local|then|end|nil|do|elseif|repeat|until"
+        case "sh","bash","zsh": extra = "then|fi|do|done|esac|export|local|in"
+        default: extra = "let|async|await|type|export|extends|undefined|enum|of"
+        }
+        let comment = language == "lua" ? #"(?m)--.*$"# :
+            (["py","sh","bash","zsh"].contains(language) ? #"(?m)#.*$"# : #"(?m)//.*$|/\*[\s\S]*?\*/"#)
+        return [(#"\b(import|package|class|interface|public|private|static|void|int|bool|var|const|function|return|if|else|for|while|switch|case|break|try|catch|new|true|false|null|"# + extra + #")\b"#, .systemPurple),
+                numbers, strings, (comment, .systemGreen)]
+    }
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSTextView.scrollableTextView()
@@ -24,12 +56,7 @@ struct TextPane: NSViewRepresentable {
         let font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
         let text = NSMutableAttributedString(string: content, attributes: [.font: font, .foregroundColor: NSColor.textColor])
         if numbered {
-            let rules: [(String, NSColor)] = [
-                (#"\b(import|using|public|private|var|let|func|return|if|else|for|in|while|switch|case|class|enum|struct|static|void|int|string|bool|true|false|null|nil|const|new|self|this|override|interface|final|async|await|def|namespace)\b"#, .systemPurple),
-                (#"\b\d+(\.\d+)?\b"#, .systemOrange),
-                (#"(?m)//.*$|/\*[\s\S]*?\*/|"(?:[^"\\\n]|\\.)*"|'[^'\n]*'"#, .systemGreen)
-            ]
-            for (pattern,color) in rules {
+            for (pattern,color) in Self.rules(language) {
                 let regex = try! NSRegularExpression(pattern: pattern)
                 regex.enumerateMatches(in: content, range: NSRange(location: 0, length: min(131072, text.length))) { match, _, _ in
                     if let r = match?.range { text.addAttribute(.foregroundColor, value: color, range: r) }

@@ -147,3 +147,34 @@ final class WindowDropTests: XCTestCase {
     try await drop(at: XCTUnwrap(visibleCenter(of: NSOutlineView.self, in: host)))
   }
 }
+
+extension WindowDropTests {
+  func testIndependentWindowsInBothAppearances() async throws {
+    _ = NSApplication.shared
+    let sample = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .deletingLastPathComponent().appendingPathComponent("mn_test1210.unitypackage")
+    try XCTSkipUnless(FileManager.default.fileExists(atPath: sample.path))
+    let first = Session(), second = Session()
+    let left = window(), right = window()
+    defer { left.close(); right.close() }
+    for (window, session, appearance) in [(left, first, NSAppearance.Name.aqua),
+                                         (right, second, NSAppearance.Name.darkAqua)] {
+      window.appearance = NSAppearance(named: appearance)
+      let host = NSHostingView(rootView: Browser(session: session, open: {}))
+      window.contentView = host
+      session.load(sample)
+      await session.operation?.value
+      for _ in 0..<100 {
+        window.layoutIfNeeded()
+        if visibleCenter(of: NSTextView.self, in: host) != nil { break }
+        try await Task.sleep(for: .milliseconds(20))
+      }
+      XCTAssertEqual(host.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), appearance)
+      XCTAssertNotNil(visibleCenter(of: NSTextView.self, in: host))
+      XCTAssertNotNil(visibleCenter(of: NSOutlineView.self, in: host))
+    }
+    first.query = "sample"
+    XCTAssertTrue(second.query.isEmpty)
+    XCTAssertFalse(first.archive === second.archive)
+  }
+}

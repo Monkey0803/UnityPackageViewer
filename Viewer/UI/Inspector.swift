@@ -8,6 +8,9 @@ func sizeText(_ bytes: Int) -> String {
 struct Inspector: View {
     let archive: Archive
     let item: Resource
+    let reveal: (String) -> Void
+    @State private var analysis = [AnalysisNode]()
+    @State private var showAnalysis = true
     @State private var tab = 0
     @State private var raw = false
     @State private var preview: Preview?
@@ -21,11 +24,23 @@ struct Inspector: View {
         }
     }
 
+    private var hasControls: Bool {
+        if item.meta != nil || item.thumbnail != nil || !analysis.isEmpty { return true }
+        switch preview {
+        case .image, .markdown, .table, .plist, .text(_, .some, _): return true
+        default: return false
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Image(nsImage: NSWorkspace.shared.icon(for: item.folder ? .folder : (UTType(filenameExtension: (item.name as NSString).pathExtension) ?? .data)))
-                    .resizable().frame(width: 36,height: 36)
+                Image(
+                    nsImage: NSWorkspace.shared.icon(
+                        for: item.folder
+                            ? .folder : (UTType(filenameExtension: (item.name as NSString).pathExtension) ?? .data))
+                )
+                .resizable().frame(width: 36, height: 36)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.name).font(.headline).lineLimit(1).truncationMode(.middle)
                     Text(item.path).font(.caption).foregroundStyle(.secondary)
@@ -33,72 +48,140 @@ struct Inspector: View {
                 }
                 Spacer()
                 if let slice { Text(sizeText(slice.size)).foregroundStyle(.secondary) }
-                Button { copyPath(item.path) } label: { Image(systemName: "doc.on.doc") }
-                    .help("复制原始路径").accessibilityLabel("复制原始路径")
+                Button {
+                    copyPath(item.path)
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                }
+                .help("复制原始路径").accessibilityLabel("复制原始路径")
             }.padding()
             Divider()
-            HStack {
-                Picker("内容",selection: $tab) {
-                    Text(item.folder ? "目录" : "资源").tag(0)
-                    if item.meta != nil { Text(".meta").tag(1) }
-                    if item.thumbnail != nil { Text("缩略图").tag(2) }
-                }.pickerStyle(.segmented).labelsHidden().fixedSize()
-                Spacer()
-                switch preview {
-                case .text(_, .some, _): toggle("格式化", "原文")
-                case .plist: toggle("属性树", "XML")
-                case .image(_,let w,let h):
-                    Text("\(w) × \(h)").foregroundStyle(.secondary)
-                    Button { zoom = max(0.25, zoom/1.25) } label: { Image(systemName: "minus.magnifyingglass") }.help("缩小")
-                    Button("\(Int(zoom*100))%") { zoom = 1 }.help("恢复原始尺寸")
-                    Button { zoom = min(8,zoom*1.25) } label: { Image(systemName: "plus.magnifyingglass") }.help("放大")
-                default: EmptyView()
-                }
-            }.controlSize(.small).padding(.horizontal,16).padding(.vertical,9)
-            Divider()
-            Group {
-                switch preview {
-                case .image(let image,_,_):
-                    GeometryReader { area in
-                        ScrollView([.horizontal,.vertical]) {
-                            Image(decorative: image, scale: 1).resizable()
-                                .frame(width: CGFloat(image.width)*zoom,height: CGFloat(image.height)*zoom)
-                                .frame(minWidth: area.size.width,minHeight: area.size.height)
+            if hasControls {
+                HStack {
+                    if !analysis.isEmpty {
+                        Picker("分析", selection: $showAnalysis) {
+                            Text("分析").tag(true)
+                            Text("内容").tag(false)
+                        }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                    }
+                    if item.meta != nil || item.thumbnail != nil {
+                        Picker("内容", selection: $tab) {
+                            Text(item.folder ? "目录" : "资源").tag(0)
+                            if item.meta != nil { Text(".meta").tag(1) }
+                            if item.thumbnail != nil { Text("缩略图").tag(2) }
+                        }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                    }
+                    Spacer()
+                    if analysis.isEmpty || !showAnalysis {
+                        switch preview {
+                        case .text(_, .some, _): toggle("格式化", "原文")
+                        case .table: toggle("表格", "原文")
+                        case .markdown: toggle("渲染", "原文")
+                        case .plist: toggle("属性树", "XML")
+                        case .image(_, let w, let h):
+                            Text("\(w) × \(h)").foregroundStyle(.secondary)
+                            Button {
+                                zoom = max(0.25, zoom / 1.25)
+                            } label: {
+                                Image(systemName: "minus.magnifyingglass")
+                            }.help("缩小")
+                            Button("\(Int(zoom*100))%") { zoom = 1 }.help("恢复原始尺寸")
+                            Button {
+                                zoom = min(8, zoom * 1.25)
+                            } label: {
+                                Image(systemName: "plus.magnifyingglass")
+                            }.help("放大")
+                        default: EmptyView()
                         }
                     }
-                case .text(let text, let pretty, let truncated):
-                    if truncated { Text("仅显示前 1 MiB").foregroundStyle(.secondary).padding(6) }
-                    TextPane(content: raw ? text : (pretty ?? text))
-                case .hex(let hex, let truncated):
-                    Text(truncated ? "十六进制 · 仅显示前 4 KiB" : "十六进制").padding(6)
-                    TextPane(content: hex, numbered: false)
-                case .plist(let tree,let xml):
-                    if raw { TextPane(content: xml) }
-                    else {
-                        List(tree.children ?? [tree], children: \.children) { node in
+                }.controlSize(.small).padding(.horizontal, 16).padding(.vertical, 9)
+                Divider()
+            }
+            Group {
+                if showAnalysis && !analysis.isEmpty {
+                    List(analysis, children: \.children) { node in
+                        if let target = node.target {
+                            Button {
+                                reveal(target)
+                            } label: {
+                                Label(node.label, systemImage: "arrow.turn.down.right")
+                            }.buttonStyle(.link).help(target)
+                        } else {
                             Text(verbatim: node.label).textSelection(.enabled)
                         }
                     }
-                case nil:
-                    if slice == nil { ContentUnavailableView("文件夹", systemImage: "folder") }
-                    else { ProgressView() }
+                } else {
+                    content
                 }
-            }.frame(maxWidth: .infinity,maxHeight: .infinity)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .task(id: tab) {
             preview = nil
+            analysis = []
+            showAnalysis = true
             raw = false
             zoom = 1
             guard let slice else { return }
             let name = tab == 0 ? item.name : (tab == 1 ? "asset.meta" : "preview.png")
             let a = archive
-            let result = await Task.detached { Preview.load(a,slice,name:name) }.value
-            if !Task.isCancelled { preview = result }
+            let resource = item
+            let analyze = tab == 0
+            let work = Task.detached(priority: .userInitiated) {
+                (Preview.load(a, slice, name: name), analyze ? a.analysis(for: resource) : [])
+            }
+            let result = await withTaskCancellationHandler {
+                await work.value
+            } onCancel: {
+                work.cancel()
+            }
+            if !Task.isCancelled { (preview, analysis) = result }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch preview {
+        case .image(let image, _, _):
+            GeometryReader { area in
+                ScrollView([.horizontal, .vertical]) {
+                    Image(decorative: image, scale: 1).resizable()
+                        .frame(width: CGFloat(image.width) * zoom, height: CGFloat(image.height) * zoom)
+                        .frame(minWidth: area.size.width, minHeight: area.size.height)
+                }
+            }
+        case .text(let text, let pretty, let truncated):
+            if truncated { Text("仅显示前 1 MiB").foregroundStyle(.secondary).padding(6) }
+            TextPane(
+                content: raw ? text : (pretty ?? text),
+                language: tab == 1 ? "meta" : (item.name as NSString).pathExtension.lowercased())
+        case .markdown(let rendered, let text):
+            if raw {
+                TextPane(content: text)
+            } else {
+                ScrollView {
+                    Text(rendered).textSelection(.enabled).lineSpacing(4)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding()
+                }
+            }
+        case .table(let rows, let text):
+            if raw { TextPane(content: text) } else { DataGrid(rows: rows) }
+        case .hex(let hex, let truncated):
+            Text(truncated ? "十六进制 · 仅显示前 4 KiB" : "十六进制").padding(6)
+            TextPane(content: hex, numbered: false)
+        case .plist(let tree, let xml):
+            if raw {
+                TextPane(content: xml, language: "xml")
+            } else {
+                List(tree.children ?? [tree], children: \.children) { node in
+                    Text(verbatim: node.label).textSelection(.enabled)
+                }
+            }
+        case nil:
+            if slice == nil { ContentUnavailableView("文件夹", systemImage: "folder") } else { ProgressView() }
         }
     }
 
     private func toggle(_ a: String, _ b: String) -> some View {
-        Picker("显示方式",selection: $raw) {
+        Picker("显示方式", selection: $raw) {
             Text(a).tag(false)
             Text(b).tag(true)
         }.labelsHidden().pickerStyle(.segmented).fixedSize()
@@ -108,4 +191,23 @@ struct Inspector: View {
 func copyPath(_ path: String) {
     NSPasteboard.general.clearContents()
     NSPasteboard.general.setString(path, forType: .string)
+}
+
+private struct DataGrid: View {
+    let rows: [[String]]
+    var body: some View {
+        ScrollView([.horizontal, .vertical]) {
+            LazyVStack(alignment: .leading, spacing: 1) {
+                ForEach(rows.indices, id: \.self) { i in
+                    HStack(spacing: 1) {
+                        ForEach(rows[i].indices, id: \.self) { j in
+                            Text(verbatim: rows[i][j]).textSelection(.enabled)
+                                .frame(width: 150, alignment: .leading).padding(6)
+                        }
+                    }
+                    .background(i.isMultiple(of: 2) ? Color.secondary.opacity(0.09) : .clear)
+                }
+            }
+        }
+    }
 }

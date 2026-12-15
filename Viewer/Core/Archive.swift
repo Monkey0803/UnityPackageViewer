@@ -23,26 +23,66 @@ struct Resource: Identifiable, Sendable {
 }
 
 final class Archive: Sendable {
+    static let maxEntries = 100_000
+    let format: ArchiveFormat
+    let fileCount: Int
+    let fileSize: Int
     let source: URL
+    let displayName: String
+    let depth: Int
+    let remaining: Int
     let entries: [Resource]
     private let data: Data
 
-    init(_ source: URL, limit: Int = 16 << 30) throws {
-        self.source = source
+    init(_ source: URL, limit: Int = 16 << 30, parent: Archive? = nil) throws {
+        try Task.checkCancellation()
+        guard source.isFileURL, let kind = ArchiveFormat.detect(source.lastPathComponent),
+              (try source.resourceValues(forKeys: [.isRegularFileKey])).isRegularFile == true
+        else { throw ViewerError("请选择支持的本地开发包或压缩包") }
+        self.format = kind
+        self.source = parent?.source ?? source
+        displayName = source.lastPathComponent
+        depth = (parent?.depth ?? -1) + 1
         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         do {
-            try Self.inflate(source, to: cache, limit: limit)
+            let ordinary: [Resource]?
+            if kind == .unitypackage {
+                try Self.inflate(source, to: cache, limit: limit)
+                ordinary = nil
+            } else {
+                ordinary = try ArchiveReader.read(source, format: kind, cache: cache, limit: limit)
+            }
             let bytes = try Data(contentsOf: cache, options: .alwaysMapped)
             // The mapping remains readable after unlink, even if the app exits abruptly.
             try FileManager.default.removeItem(at: cache)
             data = bytes
-            entries = try Self.index(bytes)
+            remaining = limit - bytes.count
+            entries = try ordinary ?? Self.index(bytes)
+            fileCount = entries.lazy.filter { !$0.folder }.count
+            fileSize = entries.reduce(0) { $0 + ($1.asset?.size ?? 0) }
         } catch {
             try? FileManager.default.removeItem(at: cache)
             throw error
         }
     }
 
+
+    func nested(_ item: Resource) throws -> Archive {
+        guard depth < 5 else { throw ViewerError("最多支持 5 层嵌套归档") }
+        guard let slice = item.asset, ArchiveFormat.detect(item.name) != nil,
+              slice.offset >= 0, slice.size >= 0, slice.offset <= data.count - slice.size else {
+            throw ViewerError("无法打开此归档")
+        }
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? fm.removeItem(at: dir) }
+        let file = dir.appendingPathComponent(item.name)
+        let handle = try Self.createCache(file)
+        try copy(slice, to: handle)
+        try handle.close()
+        return try Archive(file, limit: remaining, parent: self)
+    }
 
     func read(_ slice: Slice, maximum: Int = .max) -> Data {
         data.subdata(in: slice.offset..<(slice.offset + min(maximum, slice.size)))
@@ -59,9 +99,7 @@ final class Archive: Sendable {
         guard let input = gzopen(source.path, "rb") else { throw ViewerError("无法读取文件") }
         defer { gzclose(input) }
         guard gzdirect(input) == 0 else { throw ViewerError("文件不是 gzip 压缩包") }
-        let fd = open(cache.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
-        guard fd >= 0 else { throw ViewerError("无法创建临时文件") }
-        let output = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        let output = try createCache(cache)
         defer { try? output.close() }
         var buffer = Data(count: 1 << 20)
         var total = 0
@@ -78,6 +116,12 @@ final class Archive: Sendable {
         }
     }
 
+    static func createCache(_ cache: URL) throws -> FileHandle {
+        let fd = open(cache.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+        guard fd >= 0 else { throw ViewerError("无法创建临时文件") }
+        return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    }
+
     static func validate(_ path: String) throws {
         let parts = path.components(separatedBy: "/")
         guard path.utf8.count <= 4096, parts.count <= 128,
@@ -92,11 +136,14 @@ final class Archive: Sendable {
         var groups: [String: [String: Slice]] = [:]
         var cursor = 0
         var ended = false
+        var count = 0
         let invalid = ViewerError("TAR 目录损坏或格式不受支持")
         while cursor + 512 <= bytes.count {
             try Task.checkCancellation()
             let header = bytes[cursor..<(cursor+512)]
             if header.allSatisfy({ $0 == 0 }) { ended = true; break }
+            count += 1
+            guard count <= maxEntries else { throw ViewerError("归档条目超过上限") }
             func field(_ range: Range<Int>) -> String {
                 String(decoding: bytes[(cursor+range.lowerBound)..<(cursor+range.upperBound)].prefix { $0 != 0 }, as: UTF8.self)
             }
@@ -126,13 +173,10 @@ final class Archive: Sendable {
             guard parts.count == 2, parts[0].count == 32, parts[0].allSatisfy(\.isHexDigit),
                   ["asset","asset.meta","pathname","preview.png"].contains(parts[1]) else { continue }
             let id = parts[0].lowercased()
-            guard groups[id]?[parts[1]] == nil, groups.count <= 100_000 else { throw invalid }
+            guard groups[id]?[parts[1]] == nil else { throw invalid }
             groups[id, default: [:]][parts[1]] = slice
         }
         guard ended, !groups.isEmpty else { throw invalid }
-        var paths = Set<String>()
-        var files = Set<String>()
-        var parents = Set<String>()
         var result = [Resource]()
         for (id, members) in groups {
             try Task.checkCancellation()
@@ -141,18 +185,31 @@ final class Archive: Sendable {
             else { throw ViewerError("资源缺少有效的 pathname") }
             let path = raw.trimmingCharacters(in: .newlines)
             try validate(path)
-            let key = path.lowercased()
-            guard paths.insert(key).inserted else { throw ViewerError("包内存在重复路径") }
             if members["asset"] == nil {
                 guard let m = members["asset.meta"],
                       String(decoding: bytes[m.offset..<(m.offset+min(8192,m.size))], as: UTF8.self)
                         .contains("folderAsset: yes") else { throw ViewerError("资源缺少内容：\(path)") }
-            } else { files.insert(key) }
-            for i in key.indices where key[i] == "/" { parents.insert(String(key[..<i])) }
+            }
             result.append(Resource(id: id, path: path, asset: members["asset"],
                                    meta: members["asset.meta"], thumbnail: members["preview.png"]))
         }
-        guard files.isDisjoint(with: parents) else { throw invalid }
+        return try checked(result)
+    }
+
+    static func checked(_ result: [Resource]) throws -> [Resource] {
+        var paths = Set<String>()
+        var files = Set<String>()
+        for entry in result {
+            let key = entry.path.lowercased()
+            guard paths.insert(key).inserted else { throw ViewerError("包内存在重复路径") }
+            if !entry.folder { files.insert(key) }
+        }
+        for key in paths {
+            try Task.checkCancellation()
+            for i in key.indices where key[i] == "/" {
+                guard !files.contains(String(key[..<i])) else { throw ViewerError("文件和目录路径冲突") }
+            }
+        }
         return result.sorted { $0.path < $1.path }
     }
 }
