@@ -16,11 +16,14 @@ enum ArchiveFormat: String, CaseIterable, Sendable {
 }
 
 enum ArchiveReader {
-    static func read(_ url: URL, format: ArchiveFormat, cache: URL, limit: Int) throws -> [Resource] {
+    static func read(_ url: URL, format: ArchiveFormat, cache: URL, limit: Int) throws
+        -> (entries: [Resource], skipped: Int)
+    {
         let invalid = ViewerError("归档损坏、格式不匹配或压缩方式不受支持")
         guard let reader = archive_read_new() else { throw invalid }
         defer { archive_read_free(reader) }
-        if format == .tar || format == .tgz {
+        let isTar = format == .tar || format == .tgz
+        if isTar {
             guard archive_read_support_format_tar(reader) == 0 else { throw invalid }
             if format == .tgz, archive_read_support_filter_gzip(reader) != 0 { throw invalid }
         } else {
@@ -35,6 +38,7 @@ enum ArchiveReader {
         var buffer = Data(count: 128 << 10)
         var offset = 0
         var count = 0
+        var skipped = 0
         while true {
             try Task.checkCancellation()
             var entry: OpaquePointer?
@@ -46,9 +50,6 @@ enum ArchiveReader {
             guard archive_entry_is_encrypted(entry) == 0 else { throw ViewerError("不支持加密归档") }
             let type = archive_entry_filetype(entry)
             let folder = type == S_IFDIR
-            guard folder || type == S_IFREG, archive_entry_hardlink(entry) == nil,
-                archive_entry_symlink(entry) == nil
-            else { throw ViewerError("不支持链接或特殊文件") }
             guard let raw = archive_entry_pathname_utf8(entry) ?? archive_entry_pathname(entry),
                 var path = String(validatingCString: raw)
             else { throw ViewerError("文件名编码无效") }
@@ -56,6 +57,14 @@ enum ArchiveReader {
             if folder && (path == "." || path.isEmpty) { continue }
             if folder && path.hasSuffix("/") { path.removeLast() }
             try Archive.validate(path)
+            guard folder || type == S_IFREG, archive_entry_hardlink(entry) == nil,
+                archive_entry_symlink(entry) == nil
+            else {
+                guard !isTar else { throw ViewerError("不支持链接或特殊文件") }
+                // The next header skips unread ZIP data. Never resolve or export a link.
+                skipped += 1
+                continue
+            }
             let start = offset
             while !folder {
                 try Task.checkCancellation()
@@ -71,6 +80,9 @@ enum ArchiveReader {
                     id: path, path: path, asset: folder ? nil : Slice(offset: start, size: offset - start),
                     meta: nil, thumbnail: nil))
         }
-        return try Archive.checked(entries)
+        if skipped > 0 && entries.allSatisfy(\.folder) {
+            throw ViewerError("归档中没有可读取的普通文件，已跳过 \(skipped) 个链接或特殊文件")
+        }
+        return (try Archive.checked(entries), skipped)
     }
 }

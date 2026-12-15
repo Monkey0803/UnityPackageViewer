@@ -1,5 +1,6 @@
 import SwiftUI
 import XCTest
+import AppKit
 import Foundation
 
 final class PackLensTests: XCTestCase {
@@ -72,6 +73,7 @@ final class PackLensTests: XCTestCase {
         XCTAssertEqual(try a.export(a.selection("Assets/Plugins"),to:temp,metadata:false,conflict:.replace),2)
     }
 
+    @MainActor
     func testPreviews() throws {
         let a = try realPackage()
         for item in a.entries {
@@ -79,11 +81,61 @@ final class PackLensTests: XCTestCase {
             switch (item.name as NSString).pathExtension {
             case "json": guard case .text(_, .some, false) = preview else { return XCTFail() }
             case "plist": guard case .plist(let tree,_) = preview else { return XCTFail() }
-                XCTAssertFalse(tree.children?.isEmpty ?? true)
+                let children = try XCTUnwrap(tree.children)
+                XCTAssertFalse(children.isEmpty)
+                let outline = PropertyOutline(frame: NSRect(x: 0, y: 0, width: 800, height: 400))
+                outline.display(tree)
+                XCTAssertEqual(outline.numberOfRows, children.count + 1)
+                XCTAssertEqual(outline.tableColumns.map(\.title), ["Key", "Type", "Value"])
+                for (index, child) in children.enumerated() {
+                    for (column, text) in [child.key, child.type, child.value].enumerated() {
+                        let field = outline.view(atColumn: column, row: index + 1, makeIfNecessary: true) as? NSTextField
+                        XCTAssertEqual(field?.stringValue, text)
+                        XCTAssertEqual(field?.toolTip, text)
+                    }
+                }
             case "png": guard case .image(_,96,96) = preview else { return XCTFail() }
             default: XCTFail()
             }
         }
+    }
+
+    func testPropertyListTypes() throws {
+        let values: [Any] = [true, false, 1, 0, 2.5, "001", Date(timeIntervalSince1970: 0),
+                             Data([1, 2]), [String: String](), [String]()]
+        for format in [PropertyListSerialization.PropertyListFormat.xml, .binary] {
+            let bytes = try PropertyListSerialization.data(fromPropertyList: values, format: format, options: 0)
+            let root = PropertyNode("Root", try PropertyListSerialization.propertyList(from: bytes, format: nil))
+            let nodes = try XCTUnwrap(root.children)
+            XCTAssertEqual(root.value, "(10 items)")
+            XCTAssertEqual(nodes.map(\.key), values.indices.map { "Item \($0)" })
+            XCTAssertEqual(nodes.map(\.type), ["Boolean", "Boolean", "Number", "Number", "Number",
+                                              "String", "Date", "Data", "Dictionary", "Array"])
+            XCTAssertEqual(nodes.map(\.value), ["YES", "NO", "1", "0", "2.5", "001",
+                                               "1970-01-01T00:00:00Z", "2 B", "(0 items)", "(0 items)"])
+        }
+    }
+
+    @MainActor
+    func testPropertyOutlineExpansion() throws {
+        let root = PropertyNode("Root", ["CFBundleURLTypes": [["CFBundleURLName": "app"]]])
+        let array = try XCTUnwrap(root.children?.first)
+        let outline = PropertyOutline(frame: NSRect(x: 0, y: 0, width: 640, height: 300))
+        outline.display(root)
+        XCTAssertEqual(array.key, "CFBundleURLTypes")
+        XCTAssertEqual(array.value, "(1 item)")
+        XCTAssertEqual(outline.numberOfRows, 2)
+        outline.expandItem(array)
+        outline.display(root)
+        XCTAssertEqual(outline.numberOfRows, 3)
+        outline.expandItem(try XCTUnwrap(array.children?.first))
+        XCTAssertEqual((outline.item(atRow: 3) as? PropertyNode)?.key, "CFBundleURLName")
+        outline.collapseItem(root)
+        XCTAssertEqual(outline.numberOfRows, 1)
+        let empty = PropertyNode("Root", [String]())
+        outline.display(empty)
+        XCTAssertFalse(outline.isExpandable(empty))
+        XCTAssertEqual(outline.numberOfRows, 1)
     }
 
     func testUnsafePaths() throws {
@@ -199,6 +251,37 @@ extension PackLensTests {
             XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent(path)), content)
             XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent("空目录").path))
             XCTAssertThrowsError(try Archive(url, limit: 3))
+        }
+    }
+
+    func testZipSkipsLinksAndExportsRegularFiles() throws {
+        let zip = temp.appendingPathComponent("mixed.zip")
+        let before = Data("first".utf8)
+        let after = Data(repeating: 42, count: 2 << 20)
+        try before.write(to: temp.appendingPathComponent("first"))
+        try after.write(to: temp.appendingPathComponent("last"))
+        try fm.createSymbolicLink(atPath: temp.appendingPathComponent("alias").path, withDestinationPath: "first")
+        try fm.createSymbolicLink(atPath: temp.appendingPathComponent("outside").path, withDestinationPath: "../missing")
+        _ = try tar(["--format", "zip", "-cf", zip.path, "-C", temp.path, "first", "alias", "outside", "last"])
+        let size = before.count + after.count
+        let archive = try Archive(zip, limit: size)
+        XCTAssertEqual(archive.skippedCount, 2)
+        XCTAssertEqual(archive.entries.map(\.path), ["first", "last"])
+        XCTAssertEqual(archive.fileSize, size)
+        XCTAssertThrowsError(try Archive(zip, limit: size - 1))
+        let destination = temp.appendingPathComponent("export")
+        XCTAssertEqual(try archive.export(archive.entries, to: destination, metadata: false, conflict: .keep), 2)
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: destination.path).sorted(), ["first", "last"])
+        XCTAssertEqual(try Data(contentsOf: destination.appendingPathComponent("first")), before)
+        XCTAssertEqual(try Data(contentsOf: destination.appendingPathComponent("last")), after)
+    }
+
+    func testZipWithOnlyLinksExplainsWhyItCannotOpen() throws {
+        let zip = temp.appendingPathComponent("links.zip")
+        try fm.createSymbolicLink(atPath: temp.appendingPathComponent("alias").path, withDestinationPath: "missing")
+        _ = try tar(["--format", "zip", "-cf", zip.path, "-C", temp.path, "alias"])
+        XCTAssertThrowsError(try Archive(zip)) {
+            XCTAssertTrue($0.localizedDescription.contains("已跳过 1 个链接或特殊文件"))
         }
     }
 

@@ -49,7 +49,7 @@ struct Inspector: View {
                 Spacer()
                 if let slice { Text(sizeText(slice.size)).foregroundStyle(.secondary) }
                 Button {
-                    copyPath(item.path)
+                    copyText(item.path)
                 } label: {
                     Image(systemName: "doc.on.doc")
                 }
@@ -171,9 +171,7 @@ struct Inspector: View {
             if raw {
                 TextPane(content: xml, language: "xml")
             } else {
-                List(tree.children ?? [tree], children: \.children) { node in
-                    Text(verbatim: node.label).textSelection(.enabled)
-                }
+                PropertyTable(root: tree)
             }
         case nil:
             if slice == nil { ContentUnavailableView("文件夹", systemImage: "folder") } else { ProgressView() }
@@ -188,9 +186,9 @@ struct Inspector: View {
     }
 }
 
-func copyPath(_ path: String) {
+func copyText(_ text: String) {
     NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(path, forType: .string)
+    NSPasteboard.general.setString(text, forType: .string)
 }
 
 private struct DataGrid: View {

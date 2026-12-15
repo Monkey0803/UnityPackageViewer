@@ -144,6 +144,10 @@ struct ArchiveSummary: View {
     var body: some View {
         HStack {
             Text("\(archive.fileCount) 个文件  ·  \(sizeText(archive.fileSize))")
+            if archive.skippedCount > 0 {
+                Text("·  已跳过 \(archive.skippedCount) 个链接或特殊文件")
+                    .help("跳过的条目不会被打开或导出")
+            }
         }.foregroundStyle(.secondary)
     }
 }
@@ -307,7 +311,7 @@ struct ResourceList: View {
         }).tag(path).help(path).contextMenu {
             if nested { Button("进入归档") { session.enter(path) } }
             if allowsExport { Button("导出…") { session.export(path) } }
-            Button("复制原始路径") { copyPath(path) }
+            Button("复制原始路径") { copyText(path) }
         }
     }
 }

@@ -1,25 +1,46 @@
 import Foundation
 import ImageIO
 
-struct PropertyNode: Identifiable, Sendable {
-    let id = UUID()
-    let label: String
+final class PropertyNode: Sendable {
+    let key: String
+    let type: String
+    let value: String
     let children: [PropertyNode]?
 
-    init(_ key: String, _ value: Any) {
-        if let dict = value as? [String: Any] {
-            label = "\(key)  ·  字典 (\(dict.count))"
-            children = dict.keys.sorted().map { PropertyNode($0, dict[$0]!) }
-        } else if let list = value as? [Any] {
-            label = "\(key)  ·  数组 (\(list.count))"
-            children = list.enumerated().map { PropertyNode("[\($0.offset)]", $0.element) }
+    init(_ key: String, _ object: Any) {
+        self.key = key
+        if let dict = object as? [String: Any] {
+            type = "Dictionary"
+            children = dict.sorted { $0.key < $1.key }.map { PropertyNode($0.key, $0.value) }
+            value = Self.countText(dict.count)
+        } else if let list = object as? [Any] {
+            type = "Array"
+            children = list.enumerated().map { PropertyNode("Item \($0.offset)", $0.element) }
+            value = Self.countText(list.count)
         } else {
-            if let data = value as? Data { label = "\(key)  ·  Data (\(data.count) B)" }
-            else if CFGetTypeID(value as CFTypeRef) == CFBooleanGetTypeID() {
-                label = "\(key)  ·  \((value as? Bool) == true ? "true" : "false")"
-            } else { label = "\(key)  ·  \(value)" }
             children = nil
+            switch object {
+            case let data as Data:
+                type = "Data"
+                value = "\(data.count) B"
+            case let date as Date:
+                type = "Date"
+                value = date.ISO8601Format()
+            case let number as NSNumber where CFGetTypeID(number) == CFBooleanGetTypeID():
+                type = "Boolean"
+                value = number.boolValue ? "YES" : "NO"
+            case let number as NSNumber:
+                type = "Number"
+                value = number.stringValue
+            default:
+                type = "String"
+                value = String(describing: object)
+            }
         }
+    }
+
+    private static func countText(_ count: Int) -> String {
+        count == 1 ? "(1 item)" : "(\(count) items)"
     }
 }
 
@@ -50,7 +71,7 @@ enum Preview: Sendable {
         if !truncated, ["plist","entitlements"].contains(ext),
            let value = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
            let xml = try? PropertyListSerialization.data(fromPropertyList: value, format: .xml, options: 0) {
-            return .plist(PropertyNode("Root", value), String(decoding: xml, as: UTF8.self))
+            return .plist(PropertyNode("Information Property List", value), String(decoding: xml, as: UTF8.self))
         }
         if !data.contains(0) {
             for removed in 0...(truncated ? 3 : 0) {

@@ -36,7 +36,9 @@
 		A10F5EAD42745800E772A021 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0684A4AB8949F8CF0F2C6329 /* Cocoa.framework */; };
 		A3481A9E9367050C6D979BA8 /* PackageDrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAD31F09411C1E260A1B98F2 /* PackageDrop.swift */; };
 		A3EB4DE33C144A9D3A13FD66 /* TextPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27506F0EF492C186EEAD6FDD /* TextPane.swift */; };
+		FACB4DE33C144A9D3A13FD66 /* PropertyTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAC06F0EF492C186EEAD6FDD /* PropertyTable.swift */; };
 		AE45BCF2F97B8B5DDFF568A1 /* TextPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27506F0EF492C186EEAD6FDD /* TextPane.swift */; };
+		FAC5BCF2F97B8B5DDFF568A1 /* PropertyTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAC06F0EF492C186EEAD6FDD /* PropertyTable.swift */; };
 		BC068D06F262F082D7EAA673 /* Tree.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74E542E7B1DF5516DFF9B23F /* Tree.swift */; };
 		CC68DB12152240EDF11F22C9 /* Inspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 236A6C39F6948F26CE41B269 /* Inspector.swift */; };
 		CC8A7D41E34ABF5CCADD1EA3 /* Export.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09FBF75BE82BD9243D0DFA69 /* Export.swift */; };
@@ -55,6 +57,7 @@
 		BEAD091CD7A1C01D72395E7A /* MenuBar.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = MenuBar.swift; path = Viewer/UI/MenuBar.swift; sourceTree = "<group>"; };
 		236A6C39F6948F26CE41B269 /* Inspector.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Inspector.swift; path = Viewer/UI/Inspector.swift; sourceTree = "<group>"; };
 		27506F0EF492C186EEAD6FDD /* TextPane.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = TextPane.swift; path = Viewer/UI/TextPane.swift; sourceTree = "<group>"; };
+		FAC06F0EF492C186EEAD6FDD /* PropertyTable.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PropertyTable.swift; path = Viewer/UI/PropertyTable.swift; sourceTree = "<group>"; };
 		2F4F71EC4E5687DB9DD1F0A8 /* Analysis.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Analysis.swift; path = Viewer/Core/Analysis.swift; sourceTree = "<group>"; };
 		5B4AB9E019C4CAF37CC4D0DC /* PackLensTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PackLensTests.swift; path = Tests/PackLensTests.swift; sourceTree = "<group>"; };
 		74E542E7B1DF5516DFF9B23F /* Tree.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Tree.swift; path = Viewer/Core/Tree.swift; sourceTree = "<group>"; };
@@ -118,6 +121,7 @@
 				BEAD091CD7A1C01D72395E7A /* MenuBar.swift */,
 				236A6C39F6948F26CE41B269 /* Inspector.swift */,
 				27506F0EF492C186EEAD6FDD /* TextPane.swift */,
+				FAC06F0EF492C186EEAD6FDD /* PropertyTable.swift */,
 			);
 			name = UI;
 			sourceTree = "<group>";
@@ -289,6 +293,7 @@
 				BEAD079CB89261210CC0EC34 /* MenuBar.swift in Sources */,
 				0A68BD9BC5ABF4DF74C7E2BD /* Inspector.swift in Sources */,
 				AE45BCF2F97B8B5DDFF568A1 /* TextPane.swift in Sources */,
+				FAC5BCF2F97B8B5DDFF568A1 /* PropertyTable.swift in Sources */,
 				2F1402B395EFB4D9FA62C8F7 /* ArchiveReader.swift in Sources */,
 				60B69B76020602D3249D0685 /* DocumentPreview.swift in Sources */,
 				7DBBD9C21FC733A57B2DFD40 /* Manifest.swift in Sources */,
@@ -310,6 +315,7 @@
 				BEAD07392FF46ABE434F683E /* MenuBar.swift in Sources */,
 				CC68DB12152240EDF11F22C9 /* Inspector.swift in Sources */,
 				A3EB4DE33C144A9D3A13FD66 /* TextPane.swift in Sources */,
+				FACB4DE33C144A9D3A13FD66 /* PropertyTable.swift in Sources */,
 				E61DDCC2F402494728F9BA9D /* PackLensApp.swift in Sources */,
 				A3481A9E9367050C6D979BA8 /* PackageDrop.swift in Sources */,
 				D6AB8FFE7E8BDD7E444D824C /* ArchiveReader.swift in Sources */,

@@ -26,6 +26,7 @@ final class Archive: Sendable {
     static let maxEntries = 100_000
     let format: ArchiveFormat
     let fileCount: Int
+    let skippedCount: Int
     let fileSize: Int
     let source: URL
     let displayName: String
@@ -49,8 +50,11 @@ final class Archive: Sendable {
             if kind == .unitypackage {
                 try Self.inflate(source, to: cache, limit: limit)
                 ordinary = nil
+                skippedCount = 0
             } else {
-                ordinary = try ArchiveReader.read(source, format: kind, cache: cache, limit: limit)
+                let result = try ArchiveReader.read(source, format: kind, cache: cache, limit: limit)
+                ordinary = result.entries
+                skippedCount = result.skipped
             }
             let bytes = try Data(contentsOf: cache, options: .alwaysMapped)
             // The mapping remains readable after unlink, even if the app exits abruptly.
