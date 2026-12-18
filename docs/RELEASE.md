@@ -18,8 +18,8 @@
 
 1. 在干净检出中执行 `scripts/ci-fixture.sh` 生成不含业务数据的样包。已有同名样包会保留。
 2. 按 README 运行全量测试，检查失败和跳过数量。使用 Finder 空格预览、拖出到新目录，核实同格式多扩展下的预览来源。
-3. 同步调整主应用及 Quick Look 的 MARKETING_VERSION 和 CURRENT_PROJECT_VERSION，执行 `scripts/release.sh`。脚本核验签名和版本一致性，生成本地测试 ZIP 与 SHA-256 校验文件。
-4. 对外分发前另用 Developer ID 签名应用及扩展，完成公证、装订和干净设备验收。当前脚本仅生成本地签名包，不上传或发布。
+3. 同步调整主应用及 Quick Look 的 MARKETING_VERSION 和 CURRENT_PROJECT_VERSION，执行 `scripts/release.sh`。脚本核验签名和版本一致性，校验 DMG 镜像，展开 PKG 检查应用签名，并在 `.build/dist/` 生成 ZIP、DMG、PKG 和各自的 SHA-256 校验文件。上传时只选本次版本和构建号对应的六个文件。
+4. 对外分发前用 Developer ID Application 签名应用、扩展和镜像，用 Developer ID Installer 签名 PKG，完成公证、装订和干净设备验收。当前脚本只打包本地签名的应用，不上传或发布。
 
 ## 仍需外部验证
 

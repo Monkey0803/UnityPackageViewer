@@ -7,7 +7,7 @@
 <p align="center">在 Mac 上浏览开发包、定位体积增长、对比两个版本的权限和文件变化。</p>
 
 <p align="center">
-  <a href="https://github.com/Monkey0803/UnityPackageViewer/releases/download/v1.0/PackLens-1.0-8-arm64-adhoc.zip"><strong>下载 PackLens 1.0（Build 8）</strong></a> ·
+  <a href="https://github.com/Monkey0803/UnityPackageViewer/releases/download/v1.1/PackLens-1.1-9-arm64-adhoc.dmg"><strong>下载 PackLens 1.1（Build 9）DMG</strong></a> ·
   <a href="https://github.com/Monkey0803/UnityPackageViewer/releases/latest">最新发布</a> ·
   <a href="docs/GUIDE.md">使用指南</a> ·
   <a href="docs/GUIDE.md#快捷键">快捷键</a>
@@ -21,20 +21,20 @@
 
 ## 下载安装
 
-1. 下载 [Apple Silicon 版 ZIP](https://github.com/Monkey0803/UnityPackageViewer/releases/download/v1.0/PackLens-1.0-8-arm64-adhoc.zip)，解压后将 `PackLens.app` 拖入「应用程序」。
+1. 下载 [Apple Silicon 版 DMG](https://github.com/Monkey0803/UnityPackageViewer/releases/download/v1.1/PackLens-1.1-9-arm64-adhoc.dmg)，打开镜像，将 `PackLens.app` 拖入「应用程序」。也可在 [发布页](https://github.com/Monkey0803/UnityPackageViewer/releases/tag/v1.1) 下载 PKG 安装包或 ZIP 压缩包。
 2. 启动 PackLens，拖入一个包查看总览，或同时拖入两个包对比版本。也可以按 **⌘O** 选择文件。
 3. 想快速查看时，在 Finder 中选中文件，按 **空格键**。如果只显示图标，请检查 [Quick Look 扩展设置](docs/GUIDE.md#finder-快速查看)。
 
 > [!IMPORTANT]
-> v1.0 使用 ad hoc 本地签名，未经 Developer ID 签名和 Apple 公证。首次启动时 macOS 可能会阻止打开。请先确认下载来源和校验值，再参阅 [Apple 安全打开指南](https://support.apple.com/zh-cn/102445)。
+> v1.1 使用 ad hoc 本地签名，未经 Developer ID 签名和 Apple 公证。首次启动时 macOS 可能会阻止打开。请先确认下载来源和校验值，再参阅 [Apple 安全打开指南](https://support.apple.com/zh-cn/102445)。
 
 <details>
-<summary>校验 v1.0 下载文件的 SHA-256</summary>
+<summary>校验 v1.1 下载文件的 SHA-256</summary>
 
-将 [校验文件](https://github.com/Monkey0803/UnityPackageViewer/releases/download/v1.0/PackLens-1.0-8-arm64-adhoc.zip.sha256) 与 ZIP 保存在同一目录。在该目录打开终端，运行以下命令。结果应显示 `OK`。
+将 [校验文件](https://github.com/Monkey0803/UnityPackageViewer/releases/download/v1.1/PackLens-1.1-9-arm64-adhoc.dmg.sha256) 与 DMG 保存在同一目录。在该目录打开终端，运行以下命令。结果应显示 `OK`。
 
 ```sh
-shasum -a 256 -c PackLens-1.0-8-arm64-adhoc.zip.sha256
+shasum -a 256 -c PackLens-1.1-9-arm64-adhoc.dmg.sha256
 ```
 
 </details>
@@ -83,6 +83,14 @@ scripts/release.sh
 open .build/Build/Products/Release/PackLens.app
 ```
 
-样包脚本会保留已有的 `mn_test1210.unitypackage`。镜像测试需要允许系统挂载和推出临时卷。打包脚本校验主应用与 Quick Look 扩展的版本和签名，将 ZIP 和 SHA-256 校验文件输出到 `.build/dist/`。
+样包脚本会保留已有的 `mn_test1210.unitypackage`。镜像测试需要允许系统挂载和推出临时卷。打包脚本校验主应用与 Quick Look 扩展的版本和签名，在 `.build/dist/` 生成三种格式和各自的 SHA-256 校验文件。GitHub Actions 也会将它们放入 `PackLens-arm64-adhoc` 构建产物中。
+
+| 格式 | 安装方式 |
+| --- | --- |
+| DMG | 打开磁盘镜像，将 PackLens 拖到「应用程序」快捷方式，然后推出镜像 |
+| PKG | 打开安装器，按提示将 PackLens 安装到 `/Applications`，需要管理员授权 |
+| ZIP | 解压后将 PackLens 拖入「应用程序」 |
+
+三种格式均包含同一份本地签名的应用。DMG 和 PKG 未使用 Developer ID 签名，所有产物均未公证，macOS 可能会阻止打开或安装。
 
 [构建记录](https://github.com/Monkey0803/UnityPackageViewer/actions/workflows/macos.yml) · [验收与发布说明](docs/RELEASE.md) · [反馈问题](https://github.com/Monkey0803/UnityPackageViewer/issues)
