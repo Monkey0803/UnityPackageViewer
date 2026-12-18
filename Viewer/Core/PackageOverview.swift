@@ -1,6 +1,8 @@
 import Foundation
+import CoreGraphics
 
 struct PackageOverview: Sendable {
+    var icon: CGImage?
     var name: String?
     var identifier: String?
     var version: String?
@@ -20,13 +22,13 @@ struct PackageOverview: Sendable {
     var sources = [String]()
     let distribution: [SizeRow]
 
-    init(_ archive: Archive, summarizeDistribution: Bool = true) throws {
+    init(_ archive: Archive, summarizeDistribution: Bool = true, includeIcon: Bool = false) throws {
         let rows = try SizeReport.build(.types, archive: archive).rows
         let rest = rows.dropFirst(5)
         distribution = summarizeDistribution && rest.count > 1 ? Array(rows.prefix(5)) + [
             SizeRow(id: "其他", bytes: rest.reduce(0) { $0 + $1.bytes }, count: rest.reduce(0) { $0 + $1.count })
         ] : rows
-        let index = Index(archive)
+        let index = Index(archive, includeIcon: includeIcon)
         let files = index.files
         let android = [.apk, .aab, .jar, .aar].contains(archive.format)
         let manifests = ["AndroidManifest.xml", Self.baseManifest]
@@ -66,11 +68,14 @@ struct PackageOverview: Sendable {
         let archive: Archive
         let files: [String: Slice]
 
-        init(_ archive: Archive) {
+        let icons: AppIconReader?
+
+        init(_ archive: Archive, includeIcon: Bool) {
             self.archive = archive
             files = archive.entries.reduce(into: [:]) { files, entry in
                 if let slice = entry.asset { files[entry.path] = slice }
             }
+            icons = includeIcon ? AppIconReader(archive: archive, files: files) : nil
         }
 
         var application: Resource? {
@@ -92,6 +97,7 @@ struct PackageOverview: Sendable {
         let prefix = String(apple.path.dropLast(apple.name.count))
         if let bytes = index.data(apple.path),
            let info = try? PropertyListSerialization.propertyList(from: bytes, format: nil) as? [String: Any] {
+            icon = index.icons?.apple(info, prefix: prefix)
             name = (info["CFBundleDisplayName"] ?? info["CFBundleName"]) as? String
             identifier = info["CFBundleIdentifier"] as? String
             version = Self.version(info["CFBundleShortVersionString"] as? String, info["CFBundleVersion"] as? String)
@@ -174,7 +180,8 @@ struct PackageOverview: Sendable {
         permissionNames = manifest.permissions.sorted()
         let bundle = path == Self.baseManifest || index.archive.format == .aab
         let tablePath = bundle ? "base/resources.pb" : "resources.arsc"
-        let table = [fields["label"], fields["versionName"]].contains { $0?.hasPrefix("@") == true }
+        let icons = index.icons == nil ? [] : [fields["icon"], fields["roundIcon"]].compactMap { $0 }
+        let table = ([fields["label"], fields["versionName"]] + icons).contains { $0?.hasPrefix("@") == true }
             ? index.data(tablePath, limit: 64 << 20).map { Manifest(data: $0) } : nil
         func resolve(_ raw: String?) -> String? {
             guard let raw, !raw.isEmpty else { return nil }
@@ -183,6 +190,7 @@ struct PackageOverview: Sendable {
             guard raw.hasPrefix("@0x"), let id = Int(raw.dropFirst(3), radix: 16) else { return nil }
             return try? table?.resourceString(id)
         }
+        icon = index.icons?.android(icons, table: table, bundle: bundle)
         name = resolve(fields["label"])
         version = Self.version(resolve(fields["versionName"]), fields["versionCode"])
     }

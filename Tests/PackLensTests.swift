@@ -2113,3 +2113,128 @@ extension PackLensTests {
         XCTAssertEqual(try Data(contentsOf: target), original)
     }
 }
+
+extension PackLensTests {
+    private func iconFixture(_ file: String) throws -> Data {
+        try Data(contentsOf: sample.deletingLastPathComponent().appendingPathComponent("Tests/Fixtures/" + file))
+    }
+
+    func testIconApplePrimaryVariantsAndFallback() throws {
+        let prefix = "Payload/Demo.app/"
+        let plist: [String: Any] = [
+            "CFBundleDisplayName": "Demo", "NSCameraUsageDescription": "Scan",
+            "CFBundleIcons": ["CFBundlePrimaryIcon": ["CFBundleIconFiles": ["Logo.png", "Missing"]]]
+        ]
+        var files = [
+            prefix + "Info.plist": try PropertyListSerialization.data(fromPropertyList: plist, format: .binary, options: 0),
+            prefix + "Logo@3x.png": Data("invalid".utf8),
+            prefix + "Logo@2x.png": try iconFixture("IconCgBI.png"),
+            prefix + "Frameworks/Logo.png": try Data(contentsOf: sample.deletingLastPathComponent()
+                .appendingPathComponent("docs/images/packlens.png"))
+        ]
+        func overview() throws -> PackageOverview {
+            try PackageOverview(Archive(package(UUID().uuidString + ".ipa", files: files)), includeIcon: true)
+        }
+        XCTAssertEqual(try overview().icon?.width, 24)
+        files[prefix + "Logo@3x~ipad.png"] = files[prefix + "Frameworks/Logo.png"]
+        XCTAssertEqual(try overview().icon?.width, 256)
+        files[prefix + "Logo@3x~ipad.png"] = nil
+        files[prefix + "Logo@2x.png"] = nil
+        let fallback = try overview()
+        XCTAssertNil(fallback.icon)
+        XCTAssertEqual(fallback.name, "Demo")
+        XCTAssertEqual(fallback.permissions.count, 1)
+    }
+
+    func testIconMacApplication() throws {
+        let plist = try PropertyListSerialization.data(fromPropertyList: ["CFBundleIconFile": "Custom"],
+                                                       format: .binary, options: 0)
+        let archive = try Archive(package("Mac.zip", files: [
+            "Demo.app/Contents/Info.plist": plist,
+            "Demo.app/Contents/Resources/Custom.icns": try Data(contentsOf: sample.deletingLastPathComponent()
+                .appendingPathComponent("Viewer/Resources/AppIcon.icns"))
+        ]))
+        XCTAssertNil(try PackageOverview(archive).icon)
+        XCTAssertEqual(try PackageOverview(archive, includeIcon: true).icon?.width, 1024)
+    }
+
+    // AAPT2-linked metadata for the same manifest and @mipmap/launcher in both formats.
+    private func androidIconPackage(bundle: Bool) throws -> URL {
+        let prefix = bundle ? "base/" : ""
+        return try package(bundle ? "Demo.aab" : "Demo.apk", files: [
+            bundle ? "base/manifest/AndroidManifest.xml" : "AndroidManifest.xml":
+                try bundle ? bundleFixture("IconManifest") : iconFixture("IconManifest.axml"),
+            bundle ? "base/resources.pb" : "resources.arsc":
+                try bundle ? bundleFixture("IconResources") : iconFixture("IconResources.arsc"),
+            prefix + "res/mipmap-xhdpi-v4/launcher.png": try iconFixture("IconCgBI.png")
+        ])
+    }
+
+    func testIconLinkedAndroidResources() throws {
+        for bundle in [true, false] {
+            let info = try PackageOverview(Archive(androidIconPackage(bundle: bundle)), includeIcon: true)
+            XCTAssertEqual(info.name, "包镜示例")
+            XCTAssertEqual(info.icon?.width, 24)
+            XCTAssertEqual(info.permissions.count, 2)
+        }
+    }
+
+    func testIconAdaptiveVectorAndWebPFallback() throws {
+        let manifest = #"<manifest package="demo"><application icon="@mipmap/app"/></manifest>"#
+        let adaptive = ##"<adaptive-icon><background drawable="#125599"/><foreground drawable="@drawable/logo"/></adaptive-icon>"##
+        let vector = ##"<vector viewportWidth="108" viewportHeight="108"><path fillColor="#ffffff" pathData="M10 10h80v80H10Z"/></vector>"##
+        var files = [
+            "AndroidManifest.xml": Data(manifest.utf8),
+            "res/mipmap-anydpi-v26/app.xml": Data(adaptive.utf8),
+            "res/drawable/logo.xml": Data(vector.utf8),
+            "res/mipmap-hdpi/app.webp": try iconFixture("Icon.webp")
+        ]
+        func overview() throws -> PackageOverview {
+            try PackageOverview(Archive(package(UUID().uuidString + ".apk", files: files)), includeIcon: true)
+        }
+        let image = try XCTUnwrap(overview().icon)
+        XCTAssertEqual(image.width, 512)
+        let pixels = NSBitmapImageRep(cgImage: image)
+        XCTAssertNotEqual(pixels.colorAt(x: 0, y: 0), pixels.colorAt(x: 256, y: 256))
+        files["res/drawable/logo.xml"] = Data(#"<bitmap src="@mipmap/app"/>"#.utf8)
+        XCTAssertEqual(try overview().icon?.width, 24)
+        files["res/mipmap-hdpi/app.webp"] = nil
+        XCTAssertNil(try overview().icon)
+        XCTAssertEqual(try overview().identifier, "demo")
+    }
+
+    @MainActor
+    func testIconOverviewAcrossBrowsers() async throws {
+        let url = try androidIconPackage(bundle: true)
+        let window = NSWindow()
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            window.appearance = NSAppearance(named: appearance)
+            for mode in 0..<3 {
+                let session = Session()
+                session.load(url)
+                await session.operation?.value
+                let archive = try XCTUnwrap(session.archive)
+                switch mode {
+                case 0:
+                    window.contentView = NSHostingView(rootView: Browser(session: session, open: {})
+                        .frame(width: 980, height: 680))
+                case 1:
+                    window.contentView = NSHostingView(rootView: QuickPreview(session: session, settings: AppSettings(),
+                        menu: nil, animated: false, anchor: .top))
+                default:
+                    window.contentView = NSHostingView(rootView: CompactArchiveBrowser(session: session, archive: archive) {
+                        EmptyView()
+                    }.frame(width: 820, height: 540))
+                }
+                for _ in 0..<100 where session.overview == nil {
+                    window.layoutIfNeeded()
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                window.layoutIfNeeded()
+                XCTAssertEqual(session.overview?.icon?.width, 24, "mode \(mode), \(appearance)")
+            }
+        }
+    }
+}

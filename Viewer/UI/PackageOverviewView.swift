@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct PackageOverviewView: View {
     @ObservedObject var session: Session
@@ -11,7 +12,11 @@ struct PackageOverviewView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     HStack(spacing: 12) {
-                        Image(systemName: "shippingbox.fill").font(.largeTitle).foregroundStyle(.tint)
+                        if let icon = info.icon {
+                            OverviewIcon(image: icon)
+                        } else {
+                            Image(systemName: "shippingbox.fill").font(.largeTitle).foregroundStyle(.tint)
+                        }
                         VStack(alignment: .leading, spacing: 3) {
                             Text(info.name ?? archive.displayName).font(.title2.bold()).lineLimit(2)
                             Text([archive.format.rawValue.uppercased(), info.version.map { "版本 " + $0 }]
@@ -31,12 +36,15 @@ struct PackageOverviewView: View {
                     if let notice = info.manifestNotice {
                         Label(notice, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
                     }
+                    let permissions = info.permissions
                     HStack(spacing: 0) {
                         metric("文件数量", archive.fileCount.formatted())
                         Divider()
                         metric("包体积", sizeText(archive.packageSize))
                         Divider()
                         metric("展开后", sizeText(archive.fileSize))
+                        Divider()
+                        metric("权限与用途", info.missingMainManifest ? "—" : permissions.count.formatted())
                     }.padding(.vertical, 12).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
                     distribution(info.distribution)
                     Divider()
@@ -56,7 +64,6 @@ struct PackageOverviewView: View {
                         }
                     }
                     Divider()
-                    let permissions = info.permissions
                     LazyVStack(alignment: .leading, spacing: 8) {
                         Label("权限与用途说明", systemImage: "hand.raised").font(.headline)
                         if permissions.isEmpty {
@@ -85,7 +92,7 @@ struct PackageOverviewView: View {
         } else {
             ProgressView("正在汇总包信息…").frame(maxWidth: .infinity, maxHeight: .infinity)
                 .task {
-                    let work = Task.detached(priority: .userInitiated) { try PackageOverview(archive) }
+                    let work = Task.detached(priority: .userInitiated) { try PackageOverview(archive, includeIcon: true) }
                     let info = try? await withTaskCancellationHandler { try await work.value }
                         onCancel: { work.cancel() }
                     if !Task.isCancelled, session.archive === archive { session.overview = info }
@@ -135,4 +142,56 @@ struct PackageOverviewView: View {
             }
         }
     }
+}
+
+private struct OverviewIcon: View {
+    let image: CGImage
+    @State private var enlarged = false
+    @State private var failure: String?
+
+    private var artwork: some View {
+        Image(decorative: image, scale: 1).resizable().interpolation(.high).scaledToFit()
+    }
+
+    var body: some View {
+        Button { enlarged.toggle() } label: {
+            artwork.frame(width: 60, height: 60)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("放大应用图标")
+        .help("放大应用图标")
+        .popover(isPresented: $enlarged) {
+            VStack(spacing: 12) {
+                artwork.frame(width: 256, height: 256)
+                Text("\(image.width) × \(image.height) px").foregroundStyle(.secondary)
+                #if !QUICK_LOOK
+                HStack {
+                    Button("复制图标") {
+                        guard let png else { failure = "无法生成 PNG"; return }
+                        let board = NSPasteboard.general
+                        board.clearContents()
+                        if !board.setData(png, forType: .png) { failure = "无法复制图标" }
+                    }
+                    Button("导出 PNG…") {
+                        let panel = NSSavePanel()
+                        panel.nameFieldStringValue = "AppIcon.png"
+                        panel.allowedContentTypes = [.png]
+                        guard panel.runModal() == .OK, let url = panel.url else { return }
+                        guard let png else { failure = "无法生成 PNG"; return }
+                        do { try png.write(to: url, options: .atomic) }
+                        catch { failure = error.localizedDescription }
+                    }
+                }
+                if let failure { Text(failure).foregroundStyle(.red) }
+                #endif
+            }.padding()
+        }
+    }
+
+    #if !QUICK_LOOK
+    private var png: Data? {
+        NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+    }
+    #endif
 }

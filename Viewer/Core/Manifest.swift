@@ -40,7 +40,7 @@ struct Manifest {
             if utf8 { _ = try length() }
             let size = try length() * (utf8 ? 1 : 2)
             total += size
-            guard total <= data.count, offset + size < end,
+            guard only == nil || size <= 65536, total <= data.count, offset + size < end,
                 let value = String(data: data[offset..<(offset + size)], encoding: utf8 ? .utf8 : .utf16LittleEndian)
             else { throw invalid }
             result.append(value)
@@ -49,6 +49,8 @@ struct Manifest {
     }
 
     struct Summary {
+        var drawable = false
+        var elements = [(name: String, attributes: [String: String])]()
         var fields = [String: String]()
         var groups = [String: [String]]()
 
@@ -58,10 +60,15 @@ struct Manifest {
         }
 
         mutating func add(_ name: String, _ attributes: [String: String]) {
+            if drawable {
+                if elements.count < 257 { elements.append((name, attributes)) }
+                return
+            }
             switch name {
             case "manifest", "uses-sdk":
                 for key in Manifest.fields { if let value = attributes[key] { fields[key] = value } }
-            case "application": fields["label"] = attributes["label"]
+            case "application":
+                for key in ["label", "icon", "roundIcon"] { fields[key] = attributes[key] }
             default:
                 if Manifest.keys.contains(name), let value = attributes["name"] {
                     groups[name, default: []].append(value)
@@ -86,25 +93,26 @@ struct Manifest {
         return info
     }
 
-    func summary() throws -> Summary {
+    func summary(drawable: Bool = false) throws -> Summary {
         if data.first != 3 {
             // XmlNode field 1 starts with 0x0a, which is also an XML line break.
             let first = data.first { ![9, 10, 13, 32].contains($0) }
-            if first != 60 && !data.starts(with: [0xef, 0xbb, 0xbf]) { return try bundleSummary() }
-            if data.starts(with: [0x0a, 0x3c]), let result = try? bundleSummary() { return result }
+            if first != 60 && !data.starts(with: [0xef, 0xbb, 0xbf]) { return try bundleSummary(drawable: drawable) }
+            if data.starts(with: [0x0a, 0x3c]), let result = try? bundleSummary(drawable: drawable) { return result }
             guard !data.contains(0), String(data: data, encoding: .utf8) != nil,
                   data.range(of: Data("<!DOCTYPE".utf8)) == nil else { throw invalid }
             let parser = XMLParser(data: data)
             let reader = PlainManifest()
+            reader.result.drawable = drawable
             parser.delegate = reader
             parser.externalEntityResolvingPolicy = .never
-            guard parser.parse(), reader.found else { throw invalid }
+            guard parser.parse(), drawable || reader.found else { throw invalid }
             return reader.result
         }
         guard try word(0) == 3, try dword(4) == data.count else { throw invalid }
         var cursor = try word(2)
         var pool = [String]()
-        var result = Summary()
+        var result = Summary(drawable: drawable)
         var found = false
         func string(_ index: Int) throws -> String {
             guard pool.indices.contains(index), pool[index].utf8.count <= 16384 else { throw invalid }
@@ -121,7 +129,7 @@ struct Manifest {
             let base = cursor + header
             guard base + 20 <= end else { throw invalid }
             let name = try string(dword(base + 4))
-            guard Self.keys.contains(name) || name == "application" || name == "manifest" || name == "uses-sdk" else { continue }
+            guard drawable || Self.keys.contains(name) || name == "application" || name == "manifest" || name == "uses-sdk" else { continue }
             let start = try base + word(base + 8)
             let stride = try word(base + 10)
             let count = try word(base + 12)
@@ -132,20 +140,18 @@ struct Manifest {
                 let key = try string(dword(p + 4))
                 let raw = try dword(p + 8)
                 let value = try dword(p + 16)
-                if raw != 0xffff_ffff {
+                if raw != 0xffff_ffff && data[p + 15] != 1 {
                     attributes[key] = try string(raw)
                 } else if data[p + 15] == 3 {
                     attributes[key] = try string(value)
-                } else if data[p + 15] == 1 {
-                    attributes[key] = String(format: "@0x%08X", value)
                 } else {
-                    attributes[key] = String(value)
+                    attributes[key] = Self.typedValue(Int(data[p + 15]), value)
                 }
             }
             if name == "manifest" { found = true }
             result.add(name, attributes)
         }
-        guard found else { throw invalid }
+        guard drawable || found else { throw invalid }
         return result
     }
 }
@@ -168,19 +174,34 @@ private final class PlainManifest: NSObject, XMLParserDelegate {
 extension Manifest {
     // Resolve a default-locale string in resources.arsc without expanding every resource.
     func resourceString(_ id: Int) throws -> String? {
+        try resourceValues(id, stringOnly: true).first
+    }
+
+    static func typedValue(_ type: Int, _ value: Int) -> String {
+        switch type {
+        case 1: String(format: "@0x%08X", value)
+        case 4: String(Float(bitPattern: UInt32(value)))
+        case 28...31: String(format: "#%08X", value)
+        default: String(value)
+        }
+    }
+
+    func resourceValues(_ id: Int, stringOnly: Bool = false) throws -> [String] {
+        var values = [String]()
         guard try word(0) == 2, try dword(4) == data.count else { throw invalid }
         var pool: (Int, Int, Int)?
-        func find(_ start: Int, _ end: Int, package: Bool) throws -> Int? {
+        func find(_ start: Int, _ end: Int, package: Bool) throws {
             var p = start
-            while p < end {
+            while p < end && values.count < (stringOnly ? 1 : 64) {
                 try Task.checkCancellation()
                 let kind = try word(p), header = try word(p + 2), next = try p + dword(p + 4)
                 guard header >= 8, p + header <= next, next <= end else { throw invalid }
                 defer { p = next }
                 if !package {
                     if kind == 1 { pool = (p, header, next) }
-                    if kind == 0x200, header >= 284, try dword(p + 8) == id >> 24,
-                       let value = try find(p + header, next, package: true) { return value }
+                    if kind == 0x200, header >= 284, try dword(p + 8) == id >> 24 {
+                        try find(p + header, next, package: true)
+                    }
                     continue
                 }
                 guard kind == 0x201, header >= 32, Int(data[p + 8]) == (id >> 16) & 255,
@@ -209,11 +230,18 @@ extension Manifest {
                 let mode = try word(entry + 2)
                 guard mode & 1 == 0 else { continue }
                 let value = try mode & 8 == 0 ? entry + word(entry) : entry
-                if value + 8 <= next, data[value + 3] == 3 { return try dword(value + 4) }
+                guard value + 8 <= next else { continue }
+                let type = Int(data[value + 3]), raw = try dword(value + 4)
+                if type == 3, let pool {
+                    if let text = try strings(pool.0, pool.1, pool.2, only: raw).first {
+                        values.append(text)
+                    }
+                } else if !stringOnly && (type == 1 || (28...31).contains(type)) {
+                    values.append(Self.typedValue(type, raw))
+                }
             }
-            return nil
         }
-        guard let index = try find(word(2), data.count, package: false), let pool else { return nil }
-        return try strings(pool.0, pool.1, pool.2, only: index).first
+        try find(word(2), data.count, package: false)
+        return values
     }
 }

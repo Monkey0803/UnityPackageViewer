@@ -67,6 +67,14 @@ enum Preview: Sendable {
     case image(CGImage, Int, Int)
     case hex(String, Bool)
 
+    static func thumbnail(_ source: CGImageSource, index: Int, maximum: Int) -> CGImage? {
+        CGImageSourceCreateThumbnailAtIndex(source, index, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maximum
+        ] as CFDictionary)
+    }
+
     static func load(_ archive: Archive, _ slice: Slice, name: String) -> Self {
         if SigningDocument.supports(name) {
             guard slice.size <= SigningDocument.limit else { return .restricted(SigningDocument.tooLarge.message) }
@@ -79,11 +87,7 @@ enum Preview: Sendable {
            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
            let w = properties[kCGImagePropertyPixelWidth] as? Int,
            let h = properties[kCGImagePropertyPixelHeight] as? Int,
-           let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 4096
-           ] as CFDictionary) {
+           let image = thumbnail(source, index: 0, maximum: 4096) {
             return .image(image, w, h)
         }
         let data = archive.read(slice, maximum: 1 << 20)

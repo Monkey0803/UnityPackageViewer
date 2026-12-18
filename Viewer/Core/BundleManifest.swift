@@ -32,6 +32,10 @@ private struct Proto {
             case 1, 5:
                 cursor += tag & 7 == 1 ? 8 : 4
                 guard cursor <= data.endIndex else { throw Self.invalid }
+                if tag & 7 == 5 {
+                    let bits = data[(cursor - 4)..<cursor].reversed().reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
+                    if try visit(key, bits, nil) { return }
+                }
             case 2:
                 let size = try varint()
                 guard size <= UInt64(data.endIndex - cursor) else { throw Self.invalid }
@@ -84,19 +88,24 @@ private struct Proto {
             }
             if let name = try ref.string(3) { return "@" + name }
         }
-        for key in 2...4 {
+        for key in 2...5 {
             if let value = try message(key)?.string(1) { return value }
         }
-        if let primitive = try message(7), let value = try primitive.number(6) ?? primitive.number(7) {
-            return String(value)
+        if let primitive = try message(7) {
+            if let value = try primitive.number(6) ?? primitive.number(7) { return String(value) }
+            for key in [3, 9, 10, 11, 12] {
+                if let value = try primitive.number(key), value <= UInt32.max {
+                    return Manifest.typedValue(key == 3 ? 4 : 28, Int(value))
+                }
+            }
         }
         return nil
     }
 }
 
 extension Manifest {
-    func bundleSummary() throws -> Summary {
-        var result = Summary()
+    func bundleSummary(drawable: Bool = false) throws -> Summary {
+        var result = Summary(drawable: drawable)
         var remaining = 100_000
         func read(_ node: Proto, depth: Int) throws {
             try Task.checkCancellation()
@@ -104,7 +113,7 @@ extension Manifest {
             guard depth <= 64, remaining >= 0 else { throw Proto.invalid }
             var found = false
             try node.each(1) { element in
-                guard !found, let name = try element.string(3), depth != 0 || name == "manifest" else {
+                guard !found, let name = try element.string(3), drawable || depth != 0 || name == "manifest" else {
                     throw Proto.invalid
                 }
                 found = true
@@ -131,45 +140,55 @@ extension Manifest {
 
     // ResourceTable → Package → Type → Entry → ConfigValue → Value → Item.
     func bundleString(_ reference: String) throws -> String? {
-        let table = Proto(data: data)
         var current = reference
         var seen = Set<String>()
         for _ in 0..<8 {
             try Task.checkCancellation()
             guard current.hasPrefix("@"), seen.insert(current).inserted else { return nil }
-            let id = current.hasPrefix("@0x") ? UInt32(current.dropFirst(3), radix: 16) : nil
-            let name = current.dropFirst().split(separator: ":").last ?? ""
-            guard id != nil || name.hasPrefix("string/") else { return nil }
-            var selected: String?
-            var rank = 0
-            try table.each(2) { package in
-                if let id, try package.message(1)?.number(1) != UInt64(id >> 24) { return }
-                try package.each(3) { type in
-                    guard rank < 3 else { return }
-                    if let id {
-                        guard try type.message(1)?.number(1) == UInt64((id >> 16) & 255) else { return }
-                    } else if try type.string(2) != "string" { return }
-                    try type.each(3) { entry in
-                        guard rank < 3 else { return }
-                        if let id {
-                            guard let entryID = try entry.message(1),
-                                  try (entryID.number(1) ?? 0) == UInt64(id & 65535) else { return }
-                        } else if try entry.string(2) != String(name.dropFirst(7)) { return }
-                        try entry.each(6) { config in
-                            let qualifiers = try config.message(1)
-                            let locale = try qualifiers?.string(3) ?? ""
-                            let priority = (qualifiers?.data.isEmpty ?? true) ? 3 : (locale.isEmpty ? 2 : 1)
-                            guard priority > rank, let value = try config.message(2)?.message(4)?.itemValue(),
-                                  !value.isEmpty else { return }
-                            rank = priority
-                            selected = value
-                        }
-                    }
-                }
-            }
+            let selected = try bundleValues(current, stringOnly: true).first
             guard let selected, selected.hasPrefix("@") else { return selected }
             current = selected
         }
         return nil
+    }
+
+    func bundleValues(_ current: String, stringOnly: Bool = false) throws -> [String] {
+        let table = Proto(data: data)
+        let id = current.hasPrefix("@0x") ? UInt32(current.dropFirst(3), radix: 16) : nil
+        let name = current.dropFirst().split(separator: ":").last ?? ""
+        let parts = name.split(separator: "/")
+        guard id != nil || (parts.count == 2 && (!stringOnly || parts[0] == "string")) else { return [] }
+        var values = [String]()
+        var rank = 0
+        try table.each(2) { package in
+            if let id, try package.message(1)?.number(1) != UInt64(id >> 24) { return }
+            try package.each(3) { type in
+                guard rank < 3 else { return }
+                if let id {
+                    guard try type.message(1)?.number(1) == UInt64((id >> 16) & 255) else { return }
+                } else if try type.string(2) != String(parts[0]) { return }
+                try type.each(3) { entry in
+                    guard rank < 3 else { return }
+                    if let id {
+                        guard let entryID = try entry.message(1),
+                              try (entryID.number(1) ?? 0) == UInt64(id & 65535) else { return }
+                    } else if try entry.string(2) != String(parts[1]) { return }
+                    try entry.each(6) { config in
+                        let qualifiers = try config.message(1)
+                        let locale = try qualifiers?.string(3) ?? ""
+                        let priority = (qualifiers?.data.isEmpty ?? true) ? 3 : (locale.isEmpty ? 2 : 1)
+                        guard values.count < 64, !stringOnly || priority > rank, let value = try config.message(2)?.message(4)?.itemValue(),
+                              !value.isEmpty else { return }
+                        if stringOnly {
+                            rank = priority
+                            values = [value]
+                        } else {
+                            values.append(value)
+                        }
+                    }
+                }
+            }
+        }
+        return values
     }
 }
