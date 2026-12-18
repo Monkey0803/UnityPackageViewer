@@ -34,6 +34,8 @@
 				<string>apk</string>
 				<string>aab</string>
 				<string>ipa</string>
+				<string>dmg</string>
+				<string>pkg</string>
 			</array>
 			<key>CFBundleTypeName</key>
 			<string>PackLens Archives</string>
@@ -52,6 +54,8 @@
 				<string>public.android-app-package</string>
 				<string>public.android-app-bundle</string>
 				<string>com.apple.itunes.ipa</string>
+				<string>com.apple.disk-image-udif</string>
+				<string>com.apple.installer-package-archive</string>
 			</array>
 		</dict>
 		<dict>

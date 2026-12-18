@@ -465,6 +465,8 @@ extension PackLensTests {
         XCTAssertEqual(info["NSExtensionPointIdentifier"] as? String, "com.apple.quicklook.preview")
         let attributes = try XCTUnwrap(info["NSExtensionAttributes"] as? [String: Any])
         let supported = try XCTUnwrap(attributes["QLSupportedContentTypes"] as? [String])
+        let installerTypes = Set(["com.apple.disk-image-udif", "com.apple.installer-package-archive"])
+        XCTAssertTrue(installerTypes.isSubset(of: supported))
         XCTAssertEqual(Set(supported), Set(expected))
         XCTAssertTrue(supported.contains("local.unitypackageviewer.unitypackage"))
     }
@@ -940,6 +942,188 @@ extension PackLensTests {
         if process.terminationStatus != 0 { throw ViewerError("样本创建失败：\(name)") }
     }
 
+    private func component(_ name: String) throws -> URL {
+        let root = temp.appendingPathComponent("root")
+        let scripts = temp.appendingPathComponent("hooks")
+        for dir in [root, scripts] { try fm.createDirectory(at: dir, withIntermediateDirectories: true) }
+        try Data(name.utf8).write(to: root.appendingPathComponent("demo.txt"))
+        let script = scripts.appendingPathComponent("postinstall")
+        try Data("#!/bin/sh\nexit 1\n".utf8).write(to: script)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        try tool("pkgbuild", ["--root", "root", "--scripts", "hooks", "--identifier", "test." + name, name + ".pkg"])
+        return temp.appendingPathComponent(name + ".pkg")
+    }
+
+    func testInstallerComponents() throws {
+        let first = try Archive(component("first"))
+        let second = try Archive(component("second"))
+        XCTAssertTrue(PackageDrop.accepts(first.source))
+        XCTAssertEqual(first.unexpandedCount, 0)
+        for path in ["PackageInfo", "Bom", "Payload/demo.txt", "Scripts/postinstall"] {
+            XCTAssertNotNil(first.selection(path).first?.asset, path)
+        }
+        XCTAssertEqual(try PackageComparison(old: first, new: second).files.first {
+            $0.id == "Payload/demo.txt"
+        }?.kind, .modified)
+        XCTAssertThrowsError(try Archive(first.source, limit: 32))
+        try tool("productbuild", ["--package", "first.pkg", "--package", "second.pkg", "combined.pkg"])
+        let combined = try Archive(temp.appendingPathComponent("combined.pkg"))
+        XCTAssertNotNil(combined.selection("Distribution").first?.asset)
+        for name in ["first", "second"] {
+            let slice = try XCTUnwrap(combined.selection(name + ".pkg/Payload/demo.txt").first?.asset)
+            XCTAssertEqual(combined.read(slice), Data(name.utf8))
+        }
+        let out = temp.appendingPathComponent("out")
+        XCTAssertEqual(try first.export(first.selection("Scripts"), to: out, metadata: false, conflict: .keep), 1)
+        XCTAssertFalse(fm.isExecutableFile(atPath: out.appendingPathComponent("Scripts/postinstall").path))
+    }
+
+    func testInstallerXZAndTraversal() throws {
+        try Data("value".utf8).write(to: temp.appendingPathComponent("example"))
+        try tool("tar", ["--format", "cpio", "-cJf", "Payload", "example"])
+        try tool("xar", ["-cf", "xz.pkg", "Payload"])
+        let archive = try Archive(temp.appendingPathComponent("xz.pkg"))
+        XCTAssertNotNil(archive.selection("Payload/example").first?.asset)
+        try tool("tar", ["--format", "cpio", "-czf", "Payload", "-s", ",^example$,../outside,", "example"])
+        try tool("xar", ["-cf", "bad.pkg", "Payload"])
+        XCTAssertThrowsError(try Archive(temp.appendingPathComponent("bad.pkg"))) {
+            XCTAssertTrue($0.localizedDescription.contains("路径"))
+        }
+    }
+
+    func testInstallerFallbackAndInvalidContainers() throws {
+        let raw = Data("pbzx unsupported".utf8)
+        try raw.write(to: temp.appendingPathComponent("Payload"))
+        try Data("info".utf8).write(to: temp.appendingPathComponent("PackageInfo"))
+        try tool("xar", ["-cf", "raw.pkg", "Payload", "PackageInfo"])
+        let archive = try Archive(temp.appendingPathComponent("raw.pkg"))
+        XCTAssertEqual(archive.unexpandedCount, 1)
+        XCTAssertEqual(archive.read(try XCTUnwrap(archive.selection("Payload").first?.asset)), raw)
+        XCTAssertNotNil(archive.selection("PackageInfo").first?.asset)
+        for ext in ["PKG", "DMG"] {
+            let file = temp.appendingPathComponent("invalid." + ext)
+            try raw.write(to: file)
+            XCTAssertTrue(PackageDrop.accepts(file))
+            XCTAssertThrowsError(try Archive(file))
+        }
+    }
+
+    @MainActor
+    func testDiskImageNavigationAndCleanup() async throws {
+        let dir = temp.appendingPathComponent("image")
+        let contents = dir.appendingPathComponent("Demo.app/Contents")
+        try fm.createDirectory(at: contents, withIntermediateDirectories: true)
+        let plist = try PropertyListSerialization.data(fromPropertyList: ["CFBundleName": "Demo"],
+                                                       format: .binary, options: 0)
+        try plist.write(to: contents.appendingPathComponent("Info.plist"))
+        try fm.createSymbolicLink(atPath: dir.appendingPathComponent("Applications").path,
+                                  withDestinationPath: "/Applications")
+        try fm.copyItem(at: component("demo"), to: dir.appendingPathComponent("demo.pkg"))
+        let args = ["create", "-srcfolder", "image", "-fs", "HFS+", "-volname", "PackLensTest"]
+        try tool("hdiutil", args + ["test.dmg"])
+        let url = temp.appendingPathComponent("test.dmg")
+        func mounts() throws -> Set<String> {
+            Set(try fm.contentsOfDirectory(atPath: fm.temporaryDirectory.path).filter { $0.hasPrefix(DiskImageReader.mountPrefix) })
+        }
+        let before = try mounts()
+        let summary = try DiskImageSummary.load(url)
+        XCTAssertNil(summary.notice)
+        XCTAssertTrue(summary.partitions.contains { $0.name.contains("Apple_HFS") })
+        XCTAssertGreaterThan(try XCTUnwrap(summary.capacity), 0)
+        XCTAssertTrue(summary.compression.contains("zlib"))
+        XCTAssertEqual(try mounts(), before)
+        let session = Session()
+        session.load(url)
+        await session.operation?.value
+        XCTAssertNil(session.error)
+        let archive = try XCTUnwrap(session.archive)
+        XCTAssertEqual(session.selection, "Demo.app/Contents/Info.plist")
+        XCTAssertGreaterThan(archive.skippedCount, 0)
+        let slice = try XCTUnwrap(archive.selection("Demo.app/Contents/Info.plist").first?.asset)
+        guard case .plist = Preview.load(archive, slice, name: "Info.plist") else { return XCTFail() }
+        XCTAssertTrue(archive.selection("Applications").isEmpty)
+        XCTAssertEqual(try mounts(), before)
+        session.query = "demo.pkg"
+        session.selection = "demo.pkg"
+        session.enter(try XCTUnwrap(session.selectedArchivePath))
+        await session.operation?.value
+        XCTAssertNotNil(session.archive?.selection("Payload/demo.txt").first?.asset)
+        session.goBack()
+        XCTAssertEqual(session.query, "demo.pkg")
+        XCTAssertEqual(session.selection, "demo.pkg")
+        XCTAssertThrowsError(try Archive(url, limit: 1))
+        XCTAssertEqual(try mounts(), before)
+        let task = Task.detached { try Archive(url) }
+        for _ in 0..<100 {
+            if try mounts() != before { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        task.cancel()
+        do { _ = try await task.value; XCTFail("读取应取消") } catch is CancellationError {}
+        XCTAssertEqual(try mounts(), before)
+        try tool("hdiutil", args + ["-encryption", "AES-128", "-stdinpass", "encrypted.dmg"], input: "test-password\n")
+        let encrypted = try DiskImageSummary.load(temp.appendingPathComponent("encrypted.dmg"))
+        XCTAssertTrue(encrypted.notice?.contains("加密") == true)
+        XCTAssertNil(encrypted.capacity)
+        XCTAssertThrowsError(try Archive(temp.appendingPathComponent("encrypted.dmg"))) {
+            XCTAssertTrue($0.localizedDescription.contains("加密"))
+        }
+        XCTAssertEqual(try mounts(), before)
+    }
+}
+
+extension PackLensTests {
+    func testQuickLookImageMetadataBounds() throws {
+        let url = temp.appendingPathComponent("invalid.dmg")
+        try Data("short".utf8).write(to: url)
+        let short = try DiskImageSummary.load(url)
+        XCTAssertEqual(short.fileSize, 5)
+        XCTAssertNotNil(short.notice)
+        var trailer = Data(count: 512)
+        trailer.replaceSubrange(0..<4, with: "koly".utf8)
+        trailer[10] = 2
+        func set(_ offset: Int, _ value: UInt64) {
+            withUnsafeBytes(of: value.bigEndian) { trailer.replaceSubrange(offset..<(offset + 8), with: $0) }
+        }
+        set(492, 1024)
+        set(216, .max)
+        set(224, 512)
+        try trailer.write(to: url)
+        let invalid = try DiskImageSummary.load(url)
+        XCTAssertEqual(invalid.capacity, 512 << 10)
+        XCTAssertNotNil(invalid.notice)
+        set(216, 0)
+        set(224, 9 << 20)
+        let file = try FileHandle(forWritingTo: url)
+        try file.seek(toOffset: 9 << 20)
+        try file.write(contentsOf: trailer)
+        try file.close()
+        XCTAssertTrue(try DiskImageSummary.load(url).notice?.contains("8 MiB") == true)
+        set(492, .max)
+        try trailer.write(to: url)
+        XCTAssertNil(try DiskImageSummary.load(url).capacity)
+    }
+
+    @MainActor
+    func testQuickLookNestedInstallerSelection() async throws {
+        let pkg = try component("nested")
+        let outer = try package("installer.zip", files: ["nested.pkg": Data(contentsOf: pkg)])
+        let session = Session(limit: 1 << 30)
+        session.load(outer)
+        await session.operation?.value
+        session.enter("nested.pkg")
+        await session.operation?.value
+        XCTAssertEqual(session.selection, "PackageInfo")
+        XCTAssertNotNil(session.archive?.selection("Scripts/postinstall").first?.asset)
+        XCTAssertNotNil(session.archive?.selection("Payload/demo.txt").first?.asset)
+        try tool("productbuild", ["--package", "nested.pkg", "product.pkg"])
+        session.load(temp.appendingPathComponent("product.pkg"))
+        await session.operation?.value
+        XCTAssertEqual(session.selection, "Distribution")
+    }
+}
+
+extension PackLensTests {
     private func makeCertificate(_ name: String = "demo") throws -> Data {
         try tool("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "14",
                              "-subj", "/O=PackLens Tests/CN=" + name, "-keyout", name + ".key", "-out", name + ".pem"])

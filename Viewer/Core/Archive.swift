@@ -28,6 +28,7 @@ final class Archive: Sendable {
     let packageSize: Int
     let fileCount: Int
     let skippedCount: Int
+    let unexpandedCount: Int
     let fileSize: Int
     let source: URL
     let displayName: String
@@ -64,10 +65,12 @@ final class Archive: Sendable {
                 try Self.inflate(source, to: cache, limit: limit)
                 ordinary = nil
                 skippedCount = 0
+                unexpandedCount = 0
             } else {
                 let result = try ArchiveReader.read(source, format: kind, cache: cache, limit: limit)
                 ordinary = result.entries
                 skippedCount = result.skipped
+                unexpandedCount = result.unexpanded
             }
             let bytes = try Data(contentsOf: cache, options: .alwaysMapped)
             // The mapping remains readable after unlink, even if the app exits abruptly.

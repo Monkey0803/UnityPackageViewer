@@ -12,6 +12,8 @@
 | UPM、npm、通用归档 | `.tgz`、`.tar.gz`、`.tar`、`.zip` | 保留原始目录与普通 .meta 文件，优先显示 package/package.json |
 | Android 和 Java | `.aar`、`.jar`、`.apk`、`.aab` | 查看资源、依赖、类库和清单。AAR 需为 ZIP 格式 |
 | iOS | `.ipa` | 查看 Payload、Info.plist、Framework 和动态库 |
+| macOS 磁盘镜像 | `.dmg` | 只读浏览卷、应用目录和内嵌安装包 |
+| macOS 安装包 | `.pkg` | 浏览扁平安装包、各组件的安装文件、脚本及元数据 |
 
 左侧可按路径搜索，右键可复制路径或导出。双击包内归档或点击行尾箭头进入下一层，例如 AAR 中的 classes.jar。点击顶部面包屑返回，恢复选中项、搜索内容及展开状态。
 
@@ -34,7 +36,7 @@
 
 ## 签名描述文件与证书
 
-主窗口、菜单栏和 Finder 快速查看均可打开下列本地文件。浏览 IPA、ZIP 等归档 时，选中其中的签名文件即可查看详情，例如 IPA 内的 `embedded.mobileprovision`。
+主窗口、菜单栏和 Finder 快速查看均可打开下列本地文件。浏览 IPA、ZIP、DMG、PKG 时，选中其中的签名文件即可查看详情，例如 IPA 内的 `embedded.mobileprovision`。
 
 | 格式 | 预览内容 |
 | --- | --- |
@@ -47,9 +49,20 @@
 - 以本机时间显示尚未生效、有效、即将过期（剩余不超过 30 天）或已过期。时间状态不代表签名有效或证书受信任。应用只在本地解析，不验签、不联网验证、不导入钥匙串。
 - 单文件上限 16 MiB，最多 256 张不同证书。混合 PEM 只预览公开证书，私钥、P12 和 PFX 不提供预览。归档导出仍按原始字节写入，分享导出的文件前请检查敏感信息。
 
+## macOS 磁盘镜像与安装包
+
+- 在主窗口或菜单栏打开 DMG，PackLens 会调用系统工具在私有临时目录只读挂载，缓存普通文件后立即推出。取消时会等待系统挂载完成再清理。多卷按卷名分组。加密镜像暂不支持，已在其他位置挂载的镜像请先自行推出。
+- 可展开 `.app/Contents` 查看 Info.plist，或选中镜像中的 PKG 按 ⌘] 进入。PKG 支持 XAR 格式的单组件和多组件安装包。可查看 PackageInfo、Distribution 和 Bom，Payload 和 Scripts 自动展开为目录，支持未压缩、gzip 和 XZ 的 CPIO。无法识别的内容保留原始文件，底栏显示未展开数量。
+- 可按路径对比两个镜像或安装包。导出保留相对路径和普通文件字节，跳过链接与特殊文件，不还原执行权限和签名环境。导出的应用仅供检查。PackLens 不调用安装器，也不执行脚本。
+
 ## Finder 快速查看
 
-在 Finder 选中文件后按空格，或打开右侧预览窗格。系统选用 PackLens 扩展时，左上角可切换目录树、全部文件和嵌套归档，点击归档行尾箭头进入下一层。路径搜索请使用主窗口或菜单栏。窗口过窄时只显示文件树，拉宽即可查看详情。快速查看只读，不写入 PackLens 最近打开记录。当前路径累计展开上限为 1 GiB，更大的包请用主应用打开。
+在 Finder 选中文件后按空格，或打开右侧预览窗格。系统选用 PackLens 扩展时可查看以下内容。
+
+- **DMG** 显示文件大小、镜像容量、可识别的压缩方式和分区信息。只读取文件头、UDIF 尾部及最多 8 MiB 的元数据，不挂载镜像。APFS 分区可包含多个卷，摘要不列出容器内的各个卷。加密或损坏的镜像显示基础信息及提示。要浏览完整目录，请在主窗口打开未加密镜像。
+- **PKG** 支持单组件和多组件包。默认查看 PackageInfo 或 Distribution，可展开 Payload、Scripts 及嵌套 PKG。扩展不会运行脚本或安装程序，不提供嵌套 DMG 的挂载入口。
+
+左上角可切换目录树、全部文件和嵌套归档，点击归档行尾箭头进入下一层。路径搜索请使用主窗口或菜单栏。窗口过窄时只显示文件树，拉宽即可查看详情。快速查看只读，不写入 PackLens 最近打开记录。当前路径累计展开上限为 1 GiB，更大的包请用主应用打开。
 
 首次使用请先启动一次 PackLens。如果只看到文件图标，请在系统设置中搜索「扩展」，检查「快速查看」中的 PackLens 是否启用，然后切换文件再试。若同一格式有多个预览器，由系统选择。启用快速查看无需更改默认打开方式。
 
@@ -103,6 +116,6 @@ xcodebuild -scheme PackLens -derivedDataPath .build -destination 'platform=macOS
 open .build/Build/Products/Release/PackLens.app
 ```
 
-测试使用系统 tar 和 zip 生成本地样本。Tests/Fixtures/Manifest.axml 是通过 aapt2 编译同目录 AndroidManifest.xml 得到的二进制样本。工程根目录若缺少 mn_test1210.unitypackage，对应的样例集成测试会跳过。样例不随应用分发。
+测试使用系统 tar、zip、xar、pkgbuild、productbuild 和 hdiutil 生成本地样本，镜像测试需要允许本机挂载和推出临时卷。Tests/Fixtures/Manifest.axml 是通过 aapt2 编译同目录 AndroidManifest.xml 得到的二进制样本。工程根目录若缺少 mn_test1210.unitypackage，对应的样例集成测试会跳过。样例不随应用分发。
 
 Release 采用本地签名，未经 Developer ID 签名或公证。沿用 UnityPackage Viewer 的 Bundle ID 和外观设置。Release 注册为备选查看器，Debug 使用独立标识且不参与文件关联。为避免 Finder 打开旧版，日常使用时请只保留一个活动的 Release 副本。

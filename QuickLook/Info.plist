@@ -24,6 +24,8 @@
                 <string>public.android-app-package</string>
                 <string>public.android-app-bundle</string>
                 <string>com.apple.itunes.ipa</string>
+                <string>com.apple.disk-image-udif</string>
+                <string>com.apple.installer-package-archive</string>
                 <string>local.unitypackageviewer.p7b</string>
                 <string>com.apple.mobileprovision</string>
                 <string>com.apple.provisionprofile</string>

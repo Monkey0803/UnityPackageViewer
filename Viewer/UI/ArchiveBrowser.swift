@@ -135,6 +135,8 @@ final class Session: ObservableObject {
                     a = value
                 }
                 let primary = a.entries.first {
+                    (a.format.rawValue == "dmg" && $0.path.hasSuffix(".app/Contents/Info.plist")) ||
+                    (a.format == .pkg && ["Distribution", "PackageInfo"].contains($0.path)) ||
                     (a.format == .ipa && $0.path.hasPrefix("Payload/") && $0.path.hasSuffix(".app/Info.plist") &&
                         $0.path.split(separator: "/").count == 3) ||
                     ([.apk, .aar].contains(a.format) && $0.path == "AndroidManifest.xml") ||
@@ -152,6 +154,10 @@ struct ArchiveSummary: View {
     var body: some View {
         HStack {
             Text("\(archive.fileCount) 个文件  ·  \(sizeText(archive.fileSize))")
+            if archive.unexpandedCount > 0 {
+                Text("·  \(archive.unexpandedCount) 项未展开").foregroundStyle(.orange)
+                    .help("Payload 或 Scripts 编码不受支持，已保留原始文件")
+            }
             if archive.skippedCount > 0 {
                 Text("·  已跳过 \(archive.skippedCount) 个链接或特殊文件")
                     .help("跳过的条目不会被打开或导出")

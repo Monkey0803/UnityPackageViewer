@@ -206,6 +206,7 @@ struct ComparisonView: View {
             Text(verbatim: archive.displayName).font(.headline).lineLimit(1).truncationMode(.middle)
                 .help(archive.source.path)
             Text("\(archive.fileCount) 个文件 · \(sizeText(archive.packageSize))" +
+                 (archive.unexpandedCount > 0 ? " · \(archive.unexpandedCount) 项未展开" : "") +
                  (archive.skippedCount > 0 ? " · 跳过 \(archive.skippedCount) 项" : ""))
                 .font(.caption).foregroundStyle(.secondary)
         }.frame(maxWidth: .infinity, alignment: .leading)
