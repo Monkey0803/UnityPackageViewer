@@ -154,29 +154,40 @@ struct PackageSizeView: View {
         let top = report.rows.prefix(12).filter { $0.bytes > 0 }
         let rest = report.total - top.reduce(0) { $0 + $1.bytes }
         let tiles = top + (rest > 0 ? [SizeRow(id: "其他", bytes: rest)] : [])
-        let palette: [Color] = [.blue, .teal, .indigo, .orange, .purple, .green]
         return GeometryReader { proxy in
             let frames = SizeMap.layout(tiles.map(\.bytes), in: CGRect(origin: .zero, size: proxy.size))
             ForEach(tiles.indices, id: \.self) { index in
-                let row = tiles[index]
-                let frame = frames[index]
-                let title = (row.id as NSString).lastPathComponent
-                Button { select(row) } label: {
-                    RoundedRectangle(cornerRadius: 5)
-                        .fill(index == top.count ? Color.secondary.opacity(0.15) : palette[index % palette.count].opacity(0.25))
-                        .overlay {
-                            if frame.width > 54 && frame.height > 22 {
-                                VStack(spacing: 3) {
-                                    Text(verbatim: title).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
-                                    if frame.height > 42 { Text(sizeText(row.bytes)).font(.caption) }
-                                }.padding(.horizontal, 5)
-                            }
-                        }
-                }.buttonStyle(.plain).disabled(index == top.count)
-                    .frame(width: max(0, frame.width - 2), height: max(0, frame.height - 2))
-                    .position(x: frame.midX, y: frame.midY)
-                    .accessibilityLabel(title + " " + sizeText(row.bytes)).help(row.id + " · " + sizeText(row.bytes))
+                tile(tiles[index], frame: frames[index], index: index, isOther: index == top.count)
             }
+        }
+    }
+
+    private func tile(_ row: SizeRow, frame: CGRect, index: Int, isOther: Bool) -> some View {
+        let palette: [Color] = [.blue, .teal, .indigo, .orange, .purple, .green]
+        let color = isOther ? Color.secondary.opacity(0.15) : palette[index % palette.count].opacity(0.25)
+        let title = (row.id as NSString).lastPathComponent
+        let size = sizeText(row.bytes)
+        let width: CGFloat = max(0, frame.width - 2)
+        let height: CGFloat = max(0, frame.height - 2)
+        return Button { select(row) } label: {
+            RoundedRectangle(cornerRadius: 5).fill(color).overlay {
+                tileLabel(title, size: size, frame: frame)
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(isOther)
+        .frame(width: width, height: height)
+        .position(x: frame.midX, y: frame.midY)
+        .accessibilityLabel(title + " " + size)
+        .help(row.id + " · " + size)
+    }
+
+    @ViewBuilder private func tileLabel(_ title: String, size: String, frame: CGRect) -> some View {
+        if frame.width > 54 && frame.height > 22 {
+            VStack(spacing: 3) {
+                Text(verbatim: title).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                if frame.height > 42 { Text(size).font(.caption) }
+            }.padding(.horizontal, 5)
         }
     }
 }
