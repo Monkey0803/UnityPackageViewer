@@ -12,7 +12,7 @@ enum PackageDrop {
                accepts(url) {
                 result = .success(url)
             } else {
-                result = .failure(ViewerError("请拖入支持的归档、描述文件或证书"))
+                result = .failure(ViewerError("请拖入支持的归档、二进制库、描述文件或证书"))
             }
             Task { @MainActor in completion(result) }
         }

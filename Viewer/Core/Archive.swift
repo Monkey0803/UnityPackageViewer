@@ -51,7 +51,8 @@ final class Archive: Sendable {
 
     init(_ source: URL, limit: Int = Archive.defaultLimit, parent: Archive? = nil) throws {
         try Task.checkCancellation()
-        guard source.isFileURL, let kind = ArchiveFormat.detect(source.lastPathComponent) else {
+        guard source.isFileURL, let kind = ArchiveFormat.detect(source.lastPathComponent) ??
+                (parent == nil && ViewerFile.binaryCandidate(source) ? .binary : nil) else {
             throw ViewerError("请选择支持的本地开发包或压缩包")
         }
         let info = try source.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
@@ -59,6 +60,7 @@ final class Archive: Sendable {
             throw ViewerError("请选择支持的本地开发包或压缩包")
         }
         packageSize = size
+        if kind == .binary && size > limit { throw ViewerError("二进制文件超出读取上限") }
         self.format = kind
         self.source = parent?.source ?? source
         displayName = source.lastPathComponent
@@ -111,6 +113,10 @@ final class Archive: Sendable {
 
     func read(_ slice: Slice, maximum: Int = .max) -> Data {
         data.subdata(in: slice.offset..<(slice.offset + min(maximum, slice.size)))
+    }
+
+    func binaryImage(_ slice: Slice) -> BinaryImage {
+        BinaryImage(data[slice.offset..<(slice.offset + slice.size)])
     }
 
     func matches(_ lhs: Slice?, in other: Archive, _ rhs: Slice?) throws -> Bool {

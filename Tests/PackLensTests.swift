@@ -411,15 +411,20 @@ extension PackLensTests {
 
     func testIPA() throws {
         let info = try PropertyListSerialization.data(fromPropertyList: [
-            "CFBundleIdentifier":"test.packlens", "CFBundleVersion":"3", "MinimumOSVersion":"16.0"
+            "CFBundleIdentifier":"test.packlens", "CFBundleVersion":"3", "MinimumOSVersion":"16.0",
+            "CFBundleExecutable": "Example"
         ], format: .binary, options: 0)
         let app = "Payload/Example.app/"
         let a = try Archive(package("test.ipa", files: [app+"Info.plist":info,
             app+"Frameworks/F.framework/F":Data(),app+"Frameworks/foo.dylib":Data(),
-            app+"App.entitlements":info]))
+            app+"Example":Data(),app+"App.entitlements":info]))
         let nodes = a.analysis(for: try XCTUnwrap(a.entries.first { $0.name == "Info.plist" }))
         XCTAssertTrue(nodes.contains { $0.label.hasSuffix("test.packlens") })
         XCTAssertTrue(nodes.contains { $0.children?.count == 2 })
+        XCTAssertTrue(nodes.contains { $0.target == app + "Example" })
+        let links = nodes.flatMap { $0.children ?? [] }.compactMap(\.target)
+        XCTAssertTrue(links.contains(app + "Frameworks/F.framework/F"))
+        XCTAssertTrue(links.contains(app + "Frameworks/foo.dylib"))
         XCTAssertEqual(nodes.last?.children?.first?.target,app+"App.entitlements")
     }
 
@@ -1531,5 +1536,143 @@ extension PackLensTests {
         XCTAssertNil(copy.hit)
         XCTAssertFalse(copy.searchingContents)
         XCTAssertEqual(copy.contentSearch, PackageSearch())
+    }
+}
+
+extension PackLensTests {
+    private func binaryLabels(_ rows: [AnalysisNode]) -> String {
+        rows.map { $0.label + "\n" + binaryLabels($0.children ?? []) }.joined()
+    }
+
+    func testBinaryUniversalAndStandalone() throws {
+        let source = URL(fileURLWithPath: "/bin/ls")
+        XCTAssertTrue(PackageDrop.accepts(source))
+        let archive = try Archive(source)
+        XCTAssertEqual(archive.format, .binary)
+        let item = try XCTUnwrap(archive.entries.first)
+        let labels = binaryLabels(archive.analysis(for: item))
+        for token in ["Mach-O", "arm64", "macOS", "libSystem.B.dylib", "UUID"] {
+            XCTAssertTrue(labels.contains(token), token)
+        }
+        XCTAssertFalse(ResourceListing.archives.includes(item, query: ""))
+        let invalid = temp.appendingPathComponent("bogus.so")
+        try Data("not an ELF file".utf8).write(to: invalid)
+        XCTAssertThrowsError(try Archive(invalid))
+        XCTAssertThrowsError(try Archive(source, limit: 8))
+    }
+
+    func testBinaryMachLibraryInLargePackage() throws {
+        var data = Data()
+        func words(_ values: UInt32...) {
+            for value in values {
+                withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
+            }
+        }
+        words(0xfeedfacf, 0x0100000c, 0, 6, 3, 120, 0, 0)
+        words(0x32, 24, 2, 0x0d0000, 0x110201, 0)
+        words(0xd, 48, 24, 0, 0x010203, 0x010000)
+        data.append(contentsOf: "@rpath/Test.dylib".utf8)
+        data.count = 32 + 24 + 48
+        words(0x80000018, 48, 24, 0, 0x020000, 0x010000)
+        data.append(contentsOf: "/usr/lib/libz.dylib".utf8)
+        data.count = 9 << 20
+        let path = "Payload/Demo.app/Frameworks/Test.framework/Test"
+        let archive = try Archive(package("demo.ipa", files: ["A": Data([1,2,3]), path: data]))
+        let item = try XCTUnwrap(archive.selection(path).first)
+        let labels = binaryLabels(archive.analysis(for: item))
+        for token in ["arm64", "iOS 13.0.0", "SDK 17.2.1", "@rpath/Test.dylib", "当前 1.2.3",
+                      "兼容 1.0.0", "弱链接", "libz.dylib", "依赖库 (1)"] {
+            XCTAssertTrue(labels.contains(token), token)
+        }
+        XCTAssertThrowsError(try BinaryImage(data.prefix(151)).analyze())
+        XCTAssertTrue(try BinaryImage(Data([1, 2, 3])).analyze().isEmpty)
+    }
+
+    func testBinaryELFWithNoSections() throws {
+        // ELF32 and ELF64, nonzero virtual base, dynamic strings and Android/GNU notes.
+        for width in [4, 8] {
+            var data = Data(count: 640)
+            func put(_ offset: Int, _ value: Int, _ count: Int = 4) {
+                for i in 0..<count { data[offset + i] = UInt8(truncatingIfNeeded: value >> (8 * i)) }
+            }
+            func text(_ offset: Int, _ value: String) {
+                data.replaceSubrange(offset..<(offset + value.utf8.count), with: value.utf8)
+            }
+            let wide = width == 8
+            let stride = wide ? 56 : 32
+            put(0, 0x464c457f)
+            put(4, wide ? 0x010102 : 0x010101)
+            put(16, 3, 2)
+            put(18, wide ? 183 : 40, 2)
+            put(20, 1)
+            put(wide ? 32 : 28, 64, width)
+            put(wide ? 54 : 42, stride, 2)
+            put(wide ? 56 : 44, 3, 2)
+            func segment(_ index: Int, _ type: Int, _ offset: Int, _ size: Int) {
+                let p = 64 + index * stride
+                put(p, type)
+                put(p + width, offset, width)
+                put(p + 2 * width, offset + 0x4000, width)
+                put(p + 4 * width, size, width)
+                put(p + 5 * width, size, width)
+            }
+            segment(0, 1, 0, 640)
+            segment(1, 2, 240, 10 * width)
+            segment(2, 4, 384, 172)
+            for (i, value) in [5, 0x4000 + 320, 10, 48, 1, 1, 14, 9, 0, 0].enumerated() {
+                put(240 + i * width, value, width)
+            }
+            text(321, "libc.so\0libdemo.so\0")
+            put(384, 8); put(388, 132); put(392, 1)
+            text(396, "Android\0"); put(404, 24); text(408, "r26b"); text(472, "1234")
+            put(536, 4); put(540, 4); put(544, 3); text(548, "GNU\0"); put(552, 0x78563412)
+            let path = "lib/abi/libdemo.so"
+            let archive = try Archive(package("demo.apk", files: [path: data]))
+            let labels = binaryLabels(archive.analysis(for: try XCTUnwrap(archive.selection(path).first)))
+            for token in [wide ? "arm64-v8a" : "ARM 32", "API · 24", "NDK · r26b", "12345678",
+                          "SONAME · libdemo.so", "依赖库 (1)", "libc.so"] {
+                XCTAssertTrue(labels.contains(token), token)
+            }
+            let file = temp.appendingPathComponent(wide ? "demo.so" : "demo.so.1")
+            try data.write(to: file)
+            XCTAssertTrue(PackageDrop.accepts(file))
+            let single = try Archive(file)
+            XCTAssertEqual(binaryLabels(single.analysis(for: try XCTUnwrap(single.entries.first))), labels)
+            put(240 + width, 0x9900, width)
+            XCTAssertThrowsError(try BinaryImage(data).analyze())
+        }
+    }
+
+    func testBinaryRejectsMalformedOffsets() {
+        XCTAssertFalse(BinaryImage(Data([0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 61])).recognized)
+        let fat = Data([0xca, 0xfe, 0xba, 0xbf, 0, 0, 0, 1]) + Data(repeating: 255, count: 32)
+        XCTAssertThrowsError(try BinaryImage(fat).analyze())
+        for header: [UInt8] in [[0xcf, 0xfa, 0xed, 0xfe], [0x7f, 0x45, 0x4c, 0x46], [0xca, 0xfe, 0xba, 0xbe]] {
+            for length in 0...64 {
+                XCTAssertThrowsError(try BinaryImage(Data(header) + Data(repeating: 255, count: length)).analyze())
+            }
+        }
+    }
+}
+
+extension PackLensTests {
+    func testBinaryLegacyFatMachO() throws {
+        var image = Data()
+        func append(_ fields: [UInt32], little: Bool = false) {
+            for value in fields {
+                withUnsafeBytes(of: little ? value.littleEndian : value.bigEndian) {
+                    image.append(contentsOf: $0)
+                }
+            }
+        }
+        append([0xcafebabe, 2, 12, 9, 48, 44, 2, 7, 3, 92, 44, 2])
+        append([0xfeedface, 12, 9, 2, 1, 16, 0, 0x25, 16, 0x090000, 0x0a0000], little: true)
+        append([0xfeedface, 7, 3, 2, 1, 16, 0, 0x24, 16, 0x0a0a00, 0x0a0b00], little: true)
+        let rows = try BinaryImage(image).analyze()
+        XCTAssertEqual(rows.dropFirst().map(\.label), ["armv7", "i386"])
+        XCTAssertTrue(binaryLabels(rows).contains("iOS 9.0.0"))
+        XCTAssertTrue(binaryLabels(rows).contains("macOS 10.10.0"))
+        image[39] = 48
+        XCTAssertThrowsError(try BinaryImage(image).analyze())
     }
 }

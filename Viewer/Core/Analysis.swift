@@ -15,7 +15,16 @@ struct AnalysisNode: Sendable, Identifiable {
 
 extension Archive {
     func analysis(for item: Resource) -> [AnalysisNode] {
-        guard let slice = item.asset, slice.size <= 8 << 20 else { return [] }
+        guard let slice = item.asset, !Task.isCancelled else { return [] }
+        let image = binaryImage(slice)
+        if image.recognized {
+            do { return try image.analyze() }
+            catch {
+                if format == .binary { return [AnalysisNode("无法解析二进制文件，请切换到内容查看原始字节")] }
+                return []
+            }
+        }
+        guard slice.size <= 8 << 20 else { return [] }
         if item.name == "AndroidManifest.xml" {
             return (try? Manifest(data: read(slice)).analyze()) ?? []
         }
@@ -30,21 +39,39 @@ extension Archive {
             var summary = keys.compactMap { key in info[key].map { AnalysisNode("\(key) · \($0)") } }
             let prefix = String(item.path.dropLast(item.name.count))
             var libraries = Set<String>()
+            var targets = [String: String]()
+            let executable = info["CFBundleExecutable"] as? String
+            var executablePath: String?
             var entitlements = [AnalysisNode]()
             for entry in entries where entry.path.hasPrefix(prefix) {
+                if Task.isCancelled { return [] }
                 let path = String(entry.path.dropFirst(prefix.count))
+                if let executable, !entry.folder, path == executable || path == "MacOS/" + executable {
+                    executablePath = entry.path
+                }
                 if let range = path.range(of: ".framework/") {
-                    libraries.insert(String(path[..<range.upperBound].dropLast()))
+                    let library = String(path[..<range.upperBound].dropLast())
+                    libraries.insert(library)
+                    let file = ((library as NSString).lastPathComponent as NSString).deletingPathExtension
+                    let relative = path[range.upperBound...].split(separator: "/")
+                    if !entry.folder, entry.name == file,
+                       relative.count == 1 || (relative.count == 3 && relative.first == "Versions") {
+                        if relative.count == 1 || targets[library] == nil { targets[library] = entry.path }
+                    }
                 } else if path.hasSuffix(".framework") || path.hasSuffix(".dylib") {
                     libraries.insert(path)
+                    if !entry.folder { targets[path] = entry.path }
                 }
                 if path.hasSuffix(".entitlements") { entitlements.append(AnalysisNode(path, target: entry.path)) }
+            }
+            if let executablePath, let executable {
+                summary.append(AnalysisNode("可执行文件 · " + executable, target: executablePath))
             }
             if !libraries.isEmpty {
                 summary.append(
                     AnalysisNode(
                         "Frameworks / dylibs (\(libraries.count))",
-                        libraries.sorted().map { AnalysisNode($0) }))
+                        libraries.sorted().map { AnalysisNode($0, target: targets[$0]) }))
             }
             if !entitlements.isEmpty { summary.append(AnalysisNode("Entitlements", entitlements)) }
             return summary

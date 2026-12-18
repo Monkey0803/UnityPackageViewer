@@ -60,6 +60,20 @@
 		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
+			<string>Mach-O and ELF Libraries</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>$(PACKAGE_HANDLER_RANK)</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.apple.mach-o-dylib</string>
+				<string>local.unitypackageviewer.elf-so</string>
+				<string>local.unitypackageviewer.macho</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
 			<string>Profiles and Certificates</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
@@ -84,6 +98,26 @@
 	</array>
 	<key>UTImportedTypeDeclarations</key>
 	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>local.unitypackageviewer.elf-so</string>
+			<key>UTTypeDescription</key>
+			<string>ELF Shared Object</string>
+			<key>UTTypeConformsTo</key>
+			<array><string>public.data</string></array>
+			<key>UTTypeTagSpecification</key>
+			<dict><key>public.filename-extension</key><array><string>so</string></array></dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>local.unitypackageviewer.macho</string>
+			<key>UTTypeDescription</key>
+			<string>Mach-O Binary</string>
+			<key>UTTypeConformsTo</key>
+			<array><string>public.data</string></array>
+			<key>UTTypeTagSpecification</key>
+			<dict><key>public.filename-extension</key><array><string>macho</string></array></dict>
+		</dict>
 		<dict>
 			<key>UTTypeIdentifier</key>
 			<string>local.unitypackageviewer.p7b</string>

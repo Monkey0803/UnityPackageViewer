@@ -26,6 +26,9 @@
                 <string>com.apple.itunes.ipa</string>
                 <string>com.apple.disk-image-udif</string>
                 <string>com.apple.installer-package-archive</string>
+                <string>com.apple.mach-o-dylib</string>
+                <string>local.unitypackageviewer.elf-so</string>
+                <string>local.unitypackageviewer.macho</string>
                 <string>local.unitypackageviewer.p7b</string>
                 <string>com.apple.mobileprovision</string>
                 <string>com.apple.provisionprofile</string>

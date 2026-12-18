@@ -2,16 +2,25 @@ import Foundation
 import UniformTypeIdentifiers
 
 enum ViewerFile {
-    static var types: [UTType] { ArchiveFormat.types + SigningDocument.types }
+    static let binaryExtensions = ["dylib", "so", "macho"]
+    static var types: [UTType] {
+        ArchiveFormat.types + SigningDocument.types + binaryExtensions.compactMap { UTType(filenameExtension: $0) }
+            + [UTType("public.unix-executable")].compactMap { $0 }
+    }
+
+    static func binaryCandidate(_ url: URL) -> Bool {
+        url.pathExtension.isEmpty || binaryExtensions.contains(url.pathExtension.lowercased()) ||
+            url.lastPathComponent.range(of: #"\.so(?:\.[0-9]+)+$"#, options: .regularExpression) != nil
+    }
 
     static func accepts(_ url: URL) -> Bool {
         url.isFileURL && !url.hasDirectoryPath && (ArchiveFormat.detect(url.lastPathComponent) != nil ||
-            SigningDocument.supports(url.lastPathComponent))
+            SigningDocument.supports(url.lastPathComponent) || binaryCandidate(url))
     }
 }
 
 enum ArchiveFormat: String, CaseIterable, Sendable {
-    case unitypackage, tar, tgz, zip, aar, jar, apk, aab, ipa, pkg
+    case unitypackage, tar, tgz, zip, aar, jar, apk, aab, ipa, pkg, binary
     #if !QUICK_LOOK
     case dmg
     #endif
@@ -19,11 +28,12 @@ enum ArchiveFormat: String, CaseIterable, Sendable {
     static func detect(_ name: String) -> Self? {
         let lower = name.lowercased()
         if lower.hasSuffix(".tar.gz") { return .tgz }
-        return Self(rawValue: (lower as NSString).pathExtension)
+        let kind = Self(rawValue: (lower as NSString).pathExtension)
+        return kind == .binary ? nil : kind
     }
 
     static var types: [UTType] {
-        (allCases.map(\.rawValue) + ["gz"]).compactMap { UTType(filenameExtension: $0) }
+        (allCases.filter { $0 != .binary }.map(\.rawValue) + ["gz"]).compactMap { UTType(filenameExtension: $0) }
     }
 }
 
@@ -72,6 +82,15 @@ enum ArchiveReader {
         let index = try ArchiveIndex(cache: cache, limit: limit)
         defer { try? index.output.close() }
         switch format {
+        case .binary:
+            let file = try FileHandle(forReadingFrom: url)
+            defer { try? file.close() }
+            guard let header = try file.read(upToCount: 8), BinaryImage(header).recognized else {
+                throw ViewerError("未识别到 Mach-O 或 ELF 文件头")
+            }
+            try Archive.validate(url.lastPathComponent)
+            try file.seek(toOffset: 0)
+            try index.copyFile(file, path: url.lastPathComponent)
         #if !QUICK_LOOK
         case .dmg: try DiskImageReader.read(url, into: index)
         #endif

@@ -133,7 +133,7 @@ struct Browser: View {
                 VStack(spacing: 14) {
                     PackLensLogo(size: 110)
                     Text("PackLens").font(.largeTitle.bold())
-                    Text("包镜 · 拖入开发包、归档、签名描述文件或证书").foregroundStyle(.secondary)
+                    Text("包镜 · 拖入开发包、归档、二进制库、签名描述文件或证书").foregroundStyle(.secondary)
                     Button(action: open) { Text("打开文件…").shortcutHint(.open) }
                         .buttonStyle(.borderedProminent).controlSize(.large).padding(.top,10)
                     Button { session.chooseComparison() } label: { Text("对比两个包…").shortcutHint(.compare) }
