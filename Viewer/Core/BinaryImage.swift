@@ -57,6 +57,55 @@ struct BinaryImage {
         return kind != nil
     }
 
+    func architectures() throws -> [String] {
+        switch kind {
+        case .mach:
+            let header = try machHeader()
+            return [try Self.cpu(header.number(4), header.number(8))]
+        case .fat:
+            return try universalSlices().map { $0.0 }
+        default: return []
+        }
+    }
+
+    struct CodeSignature {
+        var certificates = [CertificateInfo]()
+        var entitlements = [String]()
+    }
+
+    // Inspect the first Mach-O slice only. SuperBlob indexes and lengths are big endian.
+    func codeSignature() throws -> CodeSignature? {
+        let image = try kind == .fat ? universalSlices().first?.1 : self
+        guard let image, image.kind == .mach else { return nil }
+        var signature: BinaryImage?
+        try image.commands(limit: 8192) { cmd, item, _ in
+            guard cmd == 0x1d, signature == nil else { return }
+            let size = try item.number(12)
+            guard size <= SigningDocument.limit else { return }
+            signature = BinaryImage(try image.bytes(item.number(8), size))
+        }
+        guard let blob = signature, try blob.number(0) == 0xfade0cc0 else { return nil }
+        let count = try blob.number(8), size = try blob.number(4)
+        guard count <= 64, size >= 12 + 8 * count, size <= blob.data.count else { throw Self.invalid }
+        var result = CodeSignature()
+        var seen = Set<Int>()
+        for i in 0..<count {
+            let slot = try blob.number(12 + 8 * i)
+            guard [5, 0x10000].contains(slot), seen.insert(slot).inserted else { continue }
+            let start = try blob.number(16 + 8 * i)
+            let magic = try blob.number(start), length = try blob.number(start + 4)
+            guard start >= 12 + 8 * count, length >= 8, start + length <= size else { throw Self.invalid }
+            let payload = Data(try blob.bytes(start + 8, length - 8))
+            if slot == 0x10000, magic == 0xfade0b01 {
+                result.certificates = (try? SigningDocument.parse(payload, name: "signature.p7b").certificates) ?? []
+            } else if slot == 5, magic == 0xfade7171,
+                      let keys = try? PropertyListSerialization.propertyList(from: payload, format: nil) as? [String: Any] {
+                result.entitlements = keys.keys.sorted()
+            }
+        }
+        return result
+    }
+
     func analyze() throws -> [AnalysisNode] {
         try Task.checkCancellation()
         switch kind {
@@ -96,12 +145,11 @@ private extension BinaryImage {
         return (header, count, wide ? 32 : 20)
     }
 
-    func universal() throws -> [AnalysisNode] {
+    func universalSlices() throws -> [(String, BinaryImage)] {
         let (header, count, stride) = try universalHeader()
         let wide = stride == 32
-        var slices = [AnalysisNode]()
+        var slices = [(String, BinaryImage)]()
         var ranges = [Range<Int>]()
-        var budget = 8192
         for index in 0..<count {
             try Task.checkCancellation()
             let base = 8 + index * stride
@@ -115,13 +163,20 @@ private extension BinaryImage {
             let range = offset..<(offset + length)
             guard !ranges.contains(where: { $0.overlaps(range) }) else { throw Self.invalid }
             ranges.append(range)
+            slices.append((try Self.cpu(header.number(base), header.number(base + 4)), image))
+        }
+        return slices
+    }
+
+    func universal() throws -> [AnalysisNode] {
+        var budget = 8192
+        let slices = try universalSlices().map { title, image in
             let info = try image.mach(limit: budget)
             budget -= info.count + info.reduce(0) { $0 + ($1.children?.count ?? 0) }
             guard budget >= 0 else { throw Self.invalid }
-            let title = try Self.cpu(header.number(base), header.number(base + 4))
-            slices.append(AnalysisNode(title, info))
+            return AnalysisNode(title, info)
         }
-        return [AnalysisNode("Mach-O Universal · \(count) 个架构")] + slices
+        return [AnalysisNode("Mach-O Universal · \(slices.count) 个架构")] + slices
     }
 
     func machHeader() throws -> BinaryImage {
@@ -129,20 +184,13 @@ private extension BinaryImage {
         return BinaryImage(data, little: magic == 0xcefaedfe || magic == 0xcffaedfe)
     }
 
-    func mach(limit: Int = 8192) throws -> [AnalysisNode] {
+    func commands(limit: Int, visit: (Int, BinaryImage, Int) throws -> Void) throws {
         let header = try machHeader()
         let wide = try header.number(0) == 0xfeedfacf
-        let cpu = try Self.cpu(header.number(4), header.number(8))
-        let type = try header.number(12)
-        let name = [1: "目标文件", 2: "可执行文件", 6: "动态库", 8: "Bundle", 9: "动态库存根", 10: "dSYM"][type]
         let count = try header.number(16)
         let size = try header.number(20)
         guard count <= min(8192, limit), count <= size / 8 else { throw Self.invalid }
         let commands = BinaryImage(try bytes(wide ? 32 : 28, size), little: header.little)
-        var rows = [AnalysisNode("Mach-O · \(name ?? "类型 \(type)")"),
-                    AnalysisNode("架构 · \(cpu) · \(wide ? 64 : 32) 位")]
-        var dependencies = [AnalysisNode]()
-        var paths = [AnalysisNode]()
         var offset = 0
         for _ in 0..<count {
             try Task.checkCancellation()
@@ -151,6 +199,22 @@ private extension BinaryImage {
             guard length >= 8, length % 4 == 0 else { throw Self.invalid }
             let item = BinaryImage(try commands.bytes(offset, length), little: header.little)
             offset += length
+            try visit(cmd, item, length)
+        }
+        guard offset == size else { throw Self.invalid }
+    }
+
+    func mach(limit: Int = 8192) throws -> [AnalysisNode] {
+        let header = try machHeader()
+        let wide = try header.number(0) == 0xfeedfacf
+        let cpu = try Self.cpu(header.number(4), header.number(8))
+        let type = try header.number(12)
+        let name = [1: "目标文件", 2: "可执行文件", 6: "动态库", 8: "Bundle", 9: "动态库存根", 10: "dSYM"][type]
+        var rows = [AnalysisNode("Mach-O · \(name ?? "类型 \(type)")"),
+                    AnalysisNode("架构 · \(cpu) · \(wide ? 64 : 32) 位")]
+        var dependencies = [AnalysisNode]()
+        var paths = [AnalysisNode]()
+        try commands(limit: limit) { cmd, item, length in
             switch cmd {
             case 0x32: // LC_BUILD_VERSION
                 let platform = try item.number(8)
@@ -194,7 +258,6 @@ private extension BinaryImage {
             default: break
             }
         }
-        guard offset == size else { throw Self.invalid }
         if !paths.isEmpty { rows.append(AnalysisNode("RPATH (\(paths.count))", paths)) }
         rows.append(AnalysisNode("依赖库 (\(dependencies.count))", dependencies))
         return rows

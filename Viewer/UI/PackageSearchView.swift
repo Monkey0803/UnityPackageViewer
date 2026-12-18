@@ -12,6 +12,7 @@ struct ArchiveSidebar: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            OverviewButton(session: session)
             if session.searchingContents {
                 controls($session.contentSearch)
                 Divider()

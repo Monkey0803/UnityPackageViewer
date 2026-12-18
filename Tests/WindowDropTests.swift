@@ -137,7 +137,8 @@ final class WindowDropTests: XCTestCase {
       XCTAssertEqual(loaded.source.path, sample.path)
       XCTAssertEqual(loaded.entries.count, 4)
       XCTAssertEqual(session.nodes.first?.name, "Assets")
-      XCTAssertEqual(session.selection, "Assets/Plugins/Android/assets/google-services.json")
+      XCTAssertNil(session.selection)
+      session.reveal("Assets/Plugins/Android/assets/google-services.json")
     }
 
     try await drop(at: NSPoint(x: 460, y: 280), cancel: true)
@@ -173,6 +174,8 @@ extension WindowDropTests {
       window.contentView = host
       session.load(sample)
       await session.operation?.value
+      XCTAssertNil(session.selection)
+      session.reveal("Assets/Plugins/Android/assets/google-services.json")
       for _ in 0..<100 {
         window.layoutIfNeeded()
         if visibleCenter(of: NSTextView.self, in: host) != nil { break }
@@ -234,6 +237,8 @@ extension WindowDropTests {
     let session = Session()
     session.load(sample)
     await session.operation?.value
+    XCTAssertNil(session.selection)
+    session.reveal("Assets/Plugins/Android/assets/google-services.json")
     let original = try XCTUnwrap(session.archive)
     let host = NSHostingView(rootView: QuickPreview(session: session, settings: AppSettings(),
       menu: nil, animated: true, anchor: .top).frame(width: 820, height: 540))

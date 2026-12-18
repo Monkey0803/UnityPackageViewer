@@ -23,9 +23,15 @@
 		4AD43B35A349D8EB5004D517 /* Preview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 988456D4C22AEDD3BEEA53AE /* Preview.swift */; };
 		4B9568F3870DB129008D9CB3 /* Archive.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7010944186BA711AF9F51AE /* Archive.swift */; };
 		54DCB1E3E4EE0CA4FCB9EBB1 /* Archive.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7010944186BA711AF9F51AE /* Archive.swift */; };
+		B201925A4B8313A1BE8C890B /* PackageOverview.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20471EC4E5687DB9DD1F0A8 /* PackageOverview.swift */; };
+		B301925A4B8313A1BE8C890B /* PackageOverviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B30471EC4E5687DB9DD1F0A8 /* PackageOverviewView.swift */; };
+		B401925A4B8313A1BE8C890B /* APKSignature.swift in Sources */ = {isa = PBXBuildFile; fileRef = B40471EC4E5687DB9DD1F0A8 /* APKSignature.swift */; };
 		B101925A4B8313A1BE8C890B /* BinaryImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10471EC4E5687DB9DD1F0A8 /* BinaryImage.swift */; };
 		56D3925A4B8313A1BE8C890B /* Analysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F4F71EC4E5687DB9DD1F0A8 /* Analysis.swift */; };
 		5AB7ED988ECF6264D63ED31B /* WindowDropTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C04FF3D0419AE1AD9EDC4BC /* WindowDropTests.swift */; };
+		B202EC527CF445DDEF682406 /* PackageOverview.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20471EC4E5687DB9DD1F0A8 /* PackageOverview.swift */; };
+		B302EC527CF445DDEF682406 /* PackageOverviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B30471EC4E5687DB9DD1F0A8 /* PackageOverviewView.swift */; };
+		B402EC527CF445DDEF682406 /* APKSignature.swift in Sources */ = {isa = PBXBuildFile; fileRef = B40471EC4E5687DB9DD1F0A8 /* APKSignature.swift */; };
 		B102EC527CF445DDEF682406 /* BinaryImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10471EC4E5687DB9DD1F0A8 /* BinaryImage.swift */; };
 		5D34EC527CF445DDEF682406 /* Analysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F4F71EC4E5687DB9DD1F0A8 /* Analysis.swift */; };
 		5D4A0C43CB112E07FF014838 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0684A4AB8949F8CF0F2C6329 /* Cocoa.framework */; };
@@ -35,6 +41,9 @@
 		684EEDC9CB236C25973F8BB0 /* ArchiveReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79589938B5E1B206F2210993 /* ArchiveReader.swift */; };
 		CE0EEDC9CB236C25973F8BB0 /* SigningDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE089938B5E1B206F2210993 /* SigningDocument.swift */; };
 		CE1EEDC9CB236C25973F8BB0 /* SigningView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE189938B5E1B206F2210993 /* SigningView.swift */; };
+		B2033183234929431B25FF15 /* PackageOverview.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20471EC4E5687DB9DD1F0A8 /* PackageOverview.swift */; };
+		B3033183234929431B25FF15 /* PackageOverviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B30471EC4E5687DB9DD1F0A8 /* PackageOverviewView.swift */; };
+		B4033183234929431B25FF15 /* APKSignature.swift in Sources */ = {isa = PBXBuildFile; fileRef = B40471EC4E5687DB9DD1F0A8 /* APKSignature.swift */; };
 		B1033183234929431B25FF15 /* BinaryImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10471EC4E5687DB9DD1F0A8 /* BinaryImage.swift */; };
 		68B73183234929431B25FF15 /* Analysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F4F71EC4E5687DB9DD1F0A8 /* Analysis.swift */; };
 		6959807E762557A85000D258 /* DocumentPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC48DF21B49EC555AD6D1F48 /* DocumentPreview.swift */; };
@@ -69,7 +78,9 @@
 		C05D07392FF46ABE434F683E /* PackageSize.swift in Sources */ = {isa = PBXBuildFile; fileRef = C05D091CD7A1C01D72395E7A /* PackageSize.swift */; };
 		C04D07392FF46ABE434F683E /* PackageComparison.swift in Sources */ = {isa = PBXBuildFile; fileRef = C04D091CD7A1C01D72395E7A /* PackageComparison.swift */; };
 		C06D079CB89261210CC0EC34 /* PackageSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = C06D091CD7A1C01D72395E7A /* PackageSearch.swift */; };
+		C05D089CB89261210CC0EC34 /* PackageSize.swift in Sources */ = {isa = PBXBuildFile; fileRef = C05D091CD7A1C01D72395E7A /* PackageSize.swift */; };
 		C05D079CB89261210CC0EC34 /* PackageSize.swift in Sources */ = {isa = PBXBuildFile; fileRef = C05D091CD7A1C01D72395E7A /* PackageSize.swift */; };
+		C04D089CB89261210CC0EC34 /* PackageComparison.swift in Sources */ = {isa = PBXBuildFile; fileRef = C04D091CD7A1C01D72395E7A /* PackageComparison.swift */; };
 		C04D079CB89261210CC0EC34 /* PackageComparison.swift in Sources */ = {isa = PBXBuildFile; fileRef = C04D091CD7A1C01D72395E7A /* PackageComparison.swift */; };
 		C06D17392FF46ABE434F683E /* PackageSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C06D191CD7A1C01D72395E7A /* PackageSearchView.swift */; };
 		C05D17392FF46ABE434F683E /* PackageSizeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C05D191CD7A1C01D72395E7A /* PackageSizeView.swift */; };
@@ -131,6 +142,9 @@
 		10F7C91CD7A1C01D72395E7A /* Browser.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Browser.swift; path = Viewer/UI/Browser.swift; sourceTree = "<group>"; };
 		236A6C39F6948F26CE41B269 /* Inspector.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Inspector.swift; path = Viewer/UI/Inspector.swift; sourceTree = "<group>"; };
 		27506F0EF492C186EEAD6FDD /* TextPane.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = TextPane.swift; path = Viewer/UI/TextPane.swift; sourceTree = "<group>"; };
+		B20471EC4E5687DB9DD1F0A8 /* PackageOverview.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PackageOverview.swift; path = Viewer/Core/PackageOverview.swift; sourceTree = "<group>"; };
+		B30471EC4E5687DB9DD1F0A8 /* PackageOverviewView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PackageOverviewView.swift; path = Viewer/UI/PackageOverviewView.swift; sourceTree = "<group>"; };
+		B40471EC4E5687DB9DD1F0A8 /* APKSignature.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = APKSignature.swift; path = Viewer/Core/APKSignature.swift; sourceTree = "<group>"; };
 		B10471EC4E5687DB9DD1F0A8 /* BinaryImage.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = BinaryImage.swift; path = Viewer/Core/BinaryImage.swift; sourceTree = "<group>"; };
 		2F4F71EC4E5687DB9DD1F0A8 /* Analysis.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Analysis.swift; path = Viewer/Core/Analysis.swift; sourceTree = "<group>"; };
 		5B4AB9E019C4CAF37CC4D0DC /* PackLensTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PackLensTests.swift; path = Tests/PackLensTests.swift; sourceTree = "<group>"; };
@@ -279,6 +293,9 @@
 				D1569938B5E1B206F2210993 /* DiskImageReader.swift */,
 				EC48DF21B49EC555AD6D1F48 /* DocumentPreview.swift */,
 				B6831E607D7D529D594BFD9C /* Manifest.swift */,
+				B20471EC4E5687DB9DD1F0A8 /* PackageOverview.swift */,
+				B30471EC4E5687DB9DD1F0A8 /* PackageOverviewView.swift */,
+				B40471EC4E5687DB9DD1F0A8 /* APKSignature.swift */,
 				B10471EC4E5687DB9DD1F0A8 /* BinaryImage.swift */,
 				2F4F71EC4E5687DB9DD1F0A8 /* Analysis.swift */,
 			);
@@ -453,6 +470,11 @@
 				D157EDC9CB236C25973F8BB0 /* DiskImageSummary.swift in Sources */,
 				104FF83A79221B36658AF1C5 /* DocumentPreview.swift in Sources */,
 				F4238BF5AD230015ABF27690 /* Manifest.swift in Sources */,
+				B202EC527CF445DDEF682406 /* PackageOverview.swift in Sources */,
+				B302EC527CF445DDEF682406 /* PackageOverviewView.swift in Sources */,
+				B402EC527CF445DDEF682406 /* APKSignature.swift in Sources */,
+				C05D089CB89261210CC0EC34 /* PackageSize.swift in Sources */,
+				C04D089CB89261210CC0EC34 /* PackageComparison.swift in Sources */,
 				B102EC527CF445DDEF682406 /* BinaryImage.swift in Sources */,
 				5D34EC527CF445DDEF682406 /* Analysis.swift in Sources */,
 				B80015965C5EC9F64AD27420 /* ArchiveBrowser.swift in Sources */,
@@ -494,6 +516,9 @@
 				D15602B395EFB4D9FA62C8F7 /* DiskImageReader.swift in Sources */,
 				60B69B76020602D3249D0685 /* DocumentPreview.swift in Sources */,
 				7DBBD9C21FC733A57B2DFD40 /* Manifest.swift in Sources */,
+				B2033183234929431B25FF15 /* PackageOverview.swift in Sources */,
+				B3033183234929431B25FF15 /* PackageOverviewView.swift in Sources */,
+				B4033183234929431B25FF15 /* APKSignature.swift in Sources */,
 				B1033183234929431B25FF15 /* BinaryImage.swift in Sources */,
 				68B73183234929431B25FF15 /* Analysis.swift in Sources */,
 				11BDE95AB0F15BA72B94ED39 /* ArchiveBrowser.swift in Sources */,
@@ -533,6 +558,9 @@
 				D1568FFE7E8BDD7E444D824C /* DiskImageReader.swift in Sources */,
 				6959807E762557A85000D258 /* DocumentPreview.swift in Sources */,
 				5DDEC01B807ACFCD25553A49 /* Manifest.swift in Sources */,
+				B201925A4B8313A1BE8C890B /* PackageOverview.swift in Sources */,
+				B301925A4B8313A1BE8C890B /* PackageOverviewView.swift in Sources */,
+				B401925A4B8313A1BE8C890B /* APKSignature.swift in Sources */,
 				B101925A4B8313A1BE8C890B /* BinaryImage.swift in Sources */,
 				56D3925A4B8313A1BE8C890B /* Analysis.swift in Sources */,
 				845DB5B65F882CD1FCD99BD0 /* ArchiveBrowser.swift in Sources */,
@@ -560,7 +588,7 @@
 			buildSettings = {
 				ARCHS = arm64;
 				CODE_SIGN_IDENTITY = "-";
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
@@ -645,7 +673,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "-";
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Viewer/Info.plist;
@@ -674,7 +702,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "-";
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Viewer/Info.plist;
@@ -703,7 +731,7 @@
 				CODE_SIGN_ENTITLEMENTS = QuickLook/QuickLook.entitlements;
 				CODE_SIGN_IDENTITY = "-";
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = QuickLook/Info.plist;
@@ -732,7 +760,7 @@
 				CODE_SIGN_ENTITLEMENTS = QuickLook/QuickLook.entitlements;
 				CODE_SIGN_IDENTITY = "-";
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = QuickLook/Info.plist;
@@ -758,7 +786,7 @@
 			buildSettings = {
 				ARCHS = arm64;
 				CODE_SIGN_IDENTITY = "-";
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;

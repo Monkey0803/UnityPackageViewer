@@ -394,6 +394,10 @@ extension PackLensTests {
             .appendingPathComponent("Fixtures/Manifest.axml")
         let data = try Data(contentsOf: fixture)
         let apk = try Archive(package("test.apk", files: ["AndroidManifest.xml": data]))
+        let overview = try PackageOverview(apk)
+        XCTAssertEqual(overview.identifier, "org.example.packlens")
+        XCTAssertEqual(overview.version, "1.2 (42)")
+        XCTAssertTrue(overview.permissions.contains("android.permission.INTERNET"))
         let nodes = apk.analysis(for: try XCTUnwrap(apk.entries.first { !$0.folder }))
         let labels = nodes.flatMap { [$0.label] + ($0.children ?? []).map(\.label) }
         for expected in ["package · org.example.packlens", "versionCode · 42", "versionName · 1.2",
@@ -509,11 +513,12 @@ extension PackLensTests {
         XCTAssertFalse(session.canGoBack)
         session.selection = "lib"
         XCTAssertNil(session.selectedArchivePath)
+        session.expanded.insert("lib")
         session.selection = "lib/classes.jar"
         session.enter(try XCTUnwrap(session.selectedArchivePath))
         await session.operation?.value
         XCTAssertEqual(session.archive?.format,.jar)
-        XCTAssertEqual(session.selection,"demo/A.class")
+        XCTAssertNil(session.selection)
         XCTAssertEqual(session.parents.count,1)
         let copy = session.copyForWindow()
         XCTAssertTrue(copy.archive === session.archive)
@@ -735,6 +740,7 @@ extension PackLensTests {
         let session = Session()
         session.load(url)
         await session.operation?.value
+        session.reveal("rollout.jsonl")
         XCTAssertNil(session.error)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 820, height: 540),
                               styleMask: [.titled], backing: .buffered, defer: false)
@@ -1043,7 +1049,8 @@ extension PackLensTests {
         await session.operation?.value
         XCTAssertNil(session.error)
         let archive = try XCTUnwrap(session.archive)
-        XCTAssertEqual(session.selection, "Demo.app/Contents/Info.plist")
+        XCTAssertNil(session.selection)
+        XCTAssertEqual(try PackageOverview(archive).name, "Demo")
         XCTAssertGreaterThan(archive.skippedCount, 0)
         let slice = try XCTUnwrap(archive.selection("Demo.app/Contents/Info.plist").first?.asset)
         guard case .plist = Preview.load(archive, slice, name: "Info.plist") else { return XCTFail() }
@@ -1119,13 +1126,13 @@ extension PackLensTests {
         await session.operation?.value
         session.enter("nested.pkg")
         await session.operation?.value
-        XCTAssertEqual(session.selection, "PackageInfo")
+        XCTAssertNil(session.selection)
         XCTAssertNotNil(session.archive?.selection("Scripts/postinstall").first?.asset)
         XCTAssertNotNil(session.archive?.selection("Payload/demo.txt").first?.asset)
         try tool("productbuild", ["--package", "nested.pkg", "product.pkg"])
         session.load(temp.appendingPathComponent("product.pkg"))
         await session.operation?.value
-        XCTAssertEqual(session.selection, "Distribution")
+        XCTAssertNil(session.selection)
     }
 }
 
@@ -1232,10 +1239,26 @@ extension PackLensTests {
         XCTAssertTrue(doc.profile?.fields.contains { $0.value == "org.example.demo" } == true)
         guard case .plist = doc.profile?.source else { return XCTFail() }
         let path = "Payload/Demo.app/embedded.mobileprovision"
-        session.load(try package("signed.ipa", files: [path: Data(contentsOf: url)]))
+        let plist = try PropertyListSerialization.data(fromPropertyList: [
+            "CFBundleDisplayName": "示例", "CFBundleIdentifier": "org.example.demo",
+            "CFBundleExecutable": "Demo", "CFBundleShortVersionString": "1.0", "CFBundleVersion": "30",
+            "NSCameraUsageDescription": "扫描二维码"
+        ], format: .binary, options: 0)
+        session.load(try package("signed.ipa", files: [
+            path: Data(contentsOf: url), "Payload/Demo.app/Info.plist": plist,
+            "Payload/Demo.app/Demo": Data(contentsOf: URL(fileURLWithPath: "/bin/ls"))
+        ]))
         await session.operation?.value
         XCTAssertNil(session.signing)
         let archive = try XCTUnwrap(session.archive)
+        let summary = try PackageOverview(archive)
+        XCTAssertEqual(summary.name, "示例")
+        XCTAssertEqual(summary.identifier, "org.example.demo")
+        XCTAssertEqual(summary.version, "1.0 (30)")
+        XCTAssertTrue(summary.architectures.contains { $0.hasPrefix("arm64") })
+        XCTAssertTrue(summary.signatures.contains { $0.value == "TEAM" })
+        XCTAssertTrue(summary.permissions.contains("NSCameraUsageDescription · 扫描二维码"))
+        XCTAssertTrue(summary.permissions.contains("描述文件 · get-task-allow"))
         let slice = try XCTUnwrap(archive.selection(path).first?.asset)
         guard case .signing(let nested) = Preview.load(archive, slice, name: path) else { return XCTFail() }
         XCTAssertEqual(nested.profile?.kind, "Apple Profile")
@@ -1674,5 +1697,121 @@ extension PackLensTests {
         XCTAssertTrue(binaryLabels(rows).contains("macOS 10.10.0"))
         image[39] = 48
         XCTAssertThrowsError(try BinaryImage(image).analyze())
+    }
+}
+
+extension PackLensTests {
+    @MainActor
+    func testOverviewNavigationAndDistribution() async throws {
+        var files = ["package/package.json": Data(#"{"name":"dev.sample","displayName":"示例","version":"2.1"}"#.utf8)]
+        for i in 1...8 { files["package/file.t\(i)"] = Data(repeating: 0, count: i) }
+        let session = Session()
+        session.load(try package("demo.tgz", files: files))
+        await session.operation?.value
+        let archive = try XCTUnwrap(session.archive)
+        XCTAssertNil(session.selection)
+        let host = NSHostingView(rootView: ResourceDetail(session: session, a: archive).frame(width: 420, height: 480))
+        let window = NSWindow()
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        for _ in 0..<100 where session.overview == nil {
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let info = try XCTUnwrap(session.overview)
+        XCTAssertEqual(info.name, "示例")
+        XCTAssertEqual(info.identifier, "dev.sample")
+        XCTAssertEqual(info.version, "2.1")
+        XCTAssertEqual(info.distribution.last?.id, "其他")
+        XCTAssertEqual(info.distribution.reduce(0) { $0 + $1.bytes }, archive.fileSize)
+        XCTAssertEqual(info.distribution.reduce(0) { $0 + $1.count }, archive.fileCount)
+        session.reveal(try XCTUnwrap(info.sources.first))
+        XCTAssertEqual(session.selection, "package/package.json")
+        session.searchingContents = true
+        session.showOverview()
+        XCTAssertNil(session.selection)
+        XCTAssertFalse(session.searchingContents)
+        session.load(try package("empty.zip", files: ["empty": Data()]))
+        await session.operation?.value
+        XCTAssertNil(session.overview)
+        XCTAssertEqual(try PackageOverview(XCTUnwrap(session.archive)).distribution.first?.bytes, 0)
+    }
+
+    func testOverviewAndroidPlainAndMalformed() throws {
+        let xml = """
+        <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.demo">
+        <uses-permission android:name="test.A"/>
+        <uses-permission-sdk-23 android:name="test.A"/>
+        <application android:label="测试"/>
+        </manifest>
+        """
+        let info = try PackageOverview(Archive(package("demo.aar", files: [
+            "AndroidManifest.xml": Data(xml.utf8), "jni/x86_64/liba.so": Data(), "jni/arm64-v8a/liba.so": Data()
+        ])))
+        XCTAssertEqual(info.architectures, ["arm64-v8a", "x86_64"])
+        XCTAssertEqual(info.name, "测试")
+        XCTAssertEqual(info.identifier, "org.demo")
+        XCTAssertEqual(info.permissions, ["test.A"])
+        let broken = try PackageOverview(Archive(package("broken.apk", files: [
+            "AndroidManifest.xml": Data([3, 0, 0, 0]), "META-INF/test.RSA": Data()
+        ])))
+        XCTAssertNil(broken.identifier)
+        XCTAssertEqual(broken.distribution.count, 2)
+        XCTAssertThrowsError(try Manifest(data: Data("<!DOCTYPE manifest><manifest/>".utf8)).summary())
+    }
+
+    func testOverviewAndroidResourceLabel() throws {
+        var data = Data(count: 12 + 40 + 288 + 52)
+        func put(_ offset: Int, _ value: UInt32) {
+            withUnsafeBytes(of: value.littleEndian) { data.replaceSubrange(offset..<(offset + 4), with: $0) }
+        }
+        put(0, 0x000c0002)
+        put(4, UInt32(data.count))
+        put(8, 1)
+        put(12, 0x001c0001)
+        put(16, 40)
+        put(20, 1)
+        put(28, 256)
+        put(32, 32)
+        data[44..<51] = Data([4, 4] + Array("Demo".utf8) + [0])
+        put(52, 0x01200200)
+        put(56, 340)
+        put(60, 0x7f)
+        put(340, 0x00200201)
+        put(344, 52)
+        put(348, 1)
+        put(352, 1)
+        put(356, 36)
+        put(360, 12)
+        put(376, 8)
+        put(384, 0x03000008)
+        XCTAssertEqual(try Manifest(data: data).resourceString(0x7f010000), "Demo")
+        XCTAssertNil(try Manifest(data: data).resourceString(0x7f010001))
+        put(356, .max)
+        XCTAssertThrowsError(try Manifest(data: data).resourceString(0x7f010000))
+    }
+
+    func testOverviewAPKSigningBlock() throws {
+        func le(_ n: Int, width: Int = 4) -> Data {
+            withUnsafeBytes(of: UInt64(n).littleEndian) { Data($0.prefix(width)) }
+        }
+        func field(_ data: Data) -> Data { le(data.count) + data }
+        let cert = try makeCertificate()
+        let signed = field(Data()) + field(field(cert))
+        let pair = le(0x7109871a) + field(field(field(signed)))
+        let body = le(pair.count, width: 8) + pair
+        let length = le(body.count + 24, width: 8)
+        let block = length + body + length + Data("APK Sig Block 42".utf8)
+        let end = le(0x06054b50) + Data(count: 12) + le(block.count) + Data(count: 2)
+        let url = temp.appendingPathComponent("signature.apk")
+        try (block + end).write(to: url)
+        let first = try XCTUnwrap(APKSignature.read(url).first)
+        XCTAssertEqual(first.scheme, "v2")
+        XCTAssertEqual(first.certificate?.name, "demo")
+        var broken = block + end
+        broken[8..<16] = Data(repeating: 255, count: 8)
+        try broken.write(to: url)
+        XCTAssertTrue(try APKSignature.read(url).isEmpty)
     }
 }

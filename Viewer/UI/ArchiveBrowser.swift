@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 final class Session: ObservableObject {
     @Published var archive: Archive? {
         didSet {
+            overview = nil
             #if !QUICK_LOOK
             contentSearch = PackageSearch()
             searchingContents = false
@@ -35,6 +36,7 @@ final class Session: ObservableObject {
     var comparison: PackageComparison? { comparisons.last?.comparison }
     #endif
     @Published var nodes: [Node] = []
+    @Published var overview: PackageOverview?
     @Published var selection: String?
     @Published var busy: String?
     @Published var error: String?
@@ -88,6 +90,15 @@ final class Session: ObservableObject {
         selection = location.selection
         query = location.query
         expanded = location.expanded
+    }
+
+    func showOverview() {
+        #if !QUICK_LOOK
+        searchingContents = false
+        hit = nil
+        #endif
+        query = ""
+        selection = nil
     }
 
     func reveal(_ path: String) {
@@ -162,15 +173,9 @@ final class Session: ObservableObject {
                     archive = value
                     a = value
                 }
-                let primary = a.entries.first {
-                    (a.format.rawValue == "dmg" && $0.path.hasSuffix(".app/Contents/Info.plist")) ||
-                    (a.format == .pkg && ["Distribution", "PackageInfo"].contains($0.path)) ||
-                    (a.format == .ipa && $0.path.hasPrefix("Payload/") && $0.path.hasSuffix(".app/Info.plist") &&
-                        $0.path.split(separator: "/").count == 3) ||
-                    ([.apk, .aar].contains(a.format) && $0.path == "AndroidManifest.xml") ||
-                    (a.format == .tgz && $0.path == "package/package.json")
+                if a.format == .binary, let item = a.entries.first(where: { !$0.folder }) {
+                    reveal(item.path)
                 }
-                if let item = primary ?? a.entries.first(where: { !$0.folder }) { reveal(item.path) }
             } catch is CancellationError {} catch { self.error = error.localizedDescription }
         }
     }
@@ -191,6 +196,24 @@ struct ArchiveSummary: View {
                     .help("跳过的条目不会被打开或导出")
             }
         }.foregroundStyle(.secondary)
+    }
+}
+
+struct OverviewButton: View {
+    @ObservedObject var session: Session
+
+    var body: some View {
+        if session.archive?.format != .binary {
+            Button(action: session.showOverview) {
+                Label("包信息总览", systemImage: "square.grid.2x2")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 9).padding(.vertical, 6).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .background(session.selection == nil ? Color.accentColor.opacity(0.15) : .clear,
+                        in: RoundedRectangle(cornerRadius: 6))
+            .padding(.horizontal, 9).padding(.top, 8)
+        }
     }
 }
 
@@ -240,7 +263,11 @@ struct ResourceDetail: View {
         } else if let path = session.selection {
             ContentUnavailableView((path as NSString).lastPathComponent, systemImage: "folder",
                 description: Text("\(a.selection(path).filter { !$0.folder }.count) 个文件"))
-        } else { ContentUnavailableView("选择资源以预览", systemImage: "doc.text.magnifyingglass") }
+        } else if a.format == .binary {
+            ContentUnavailableView("选择资源以预览", systemImage: "doc.text.magnifyingglass")
+        } else {
+            PackageOverviewView(session: session, archive: a).id(ObjectIdentifier(a))
+        }
     }
 }
 
@@ -360,6 +387,7 @@ struct CompactArchiveBrowser<Footer: View>: View {
                     #if !QUICK_LOOK
                     ArchiveSidebar(session: session, archive: archive)
                     #else
+                    OverviewButton(session: session)
                     Picker("显示内容", selection: $listing) {
                         ForEach(ResourceListing.allCases, id: \.self) { mode in
                             Text(mode.rawValue).tag(mode)

@@ -31,6 +31,7 @@ final class Archive: Sendable {
     static let maxEntries = 100_000
     let format: ArchiveFormat
     let packageSize: Int
+    let apkSignatures: [APKSignature]
     let fileCount: Int
     let skippedCount: Int
     let unexpandedCount: Int
@@ -62,6 +63,7 @@ final class Archive: Sendable {
         packageSize = size
         if kind == .binary && size > limit { throw ViewerError("二进制文件超出读取上限") }
         self.format = kind
+        apkSignatures = kind == .apk ? (try? APKSignature.read(source)) ?? [] : []
         self.source = parent?.source ?? source
         displayName = source.lastPathComponent
         depth = (parent?.depth ?? -1) + 1
