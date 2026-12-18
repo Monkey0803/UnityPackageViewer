@@ -34,6 +34,7 @@ struct AnalysisReport: Encodable, Sendable {
         let architectures: [String]
         let signatures: [SigningField]
         let permissions: [String]
+        let permissionGroups: [PermissionGroup]
         let usageDescriptions: [String: String]
         let fileCount: Int
         let packageBytes: Int
@@ -54,6 +55,7 @@ struct AnalysisReport: Encodable, Sendable {
             architectures = info.architectures
             signatures = info.signatures + info.chainFingerprints.map { SigningField("签名链 SHA-256", $0) }
             permissions = info.permissionNames
+            permissionGroups = info.permissionGroups
             usageDescriptions = info.usageDescriptions
             fileCount = archive.fileCount
             packageBytes = archive.packageSize
@@ -157,8 +159,8 @@ struct AnalysisReport: Encodable, Sendable {
 
     init(comparison pair: PackageComparison, generatedAt: Date = Date()) throws {
         self.generatedAt = generatedAt
-        let old = try PackageOverview(pair.old, summarizeDistribution: false)
-        let new = try PackageOverview(pair.new, summarizeDistribution: false)
+        let old = try PackageOverview(pair.old, summarizeDistribution: false, includeSDKs: true)
+        let new = try PackageOverview(pair.new, summarizeDistribution: false, includeSDKs: true)
         let left = try Package(pair.old, info: old, role: "old")
         let right = try Package(pair.new, info: new, role: "new")
         packages = [left, right]

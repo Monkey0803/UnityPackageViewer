@@ -201,6 +201,7 @@ struct SigningProfile: Sendable {
     let devices: [String]
     let source: Source?
     let embedded: [Data]
+    let capabilities: IOSCapabilities?
 
     private typealias Object = [String: Any]
 
@@ -208,6 +209,7 @@ struct SigningProfile: Sendable {
         var fields = [SigningField]()
         var permissions = [SigningField]()
         var embedded = [Data]()
+        var capabilities: IOSCapabilities?
         let kind: String
         let validity: SigningValidity
         var devices: [String]
@@ -274,6 +276,7 @@ struct SigningProfile: Sendable {
                   plist["Entitlements"] != nil || plist["DeveloperCertificates"] != nil {
             kind = "Apple Profile"
             let entitlements = plist["Entitlements"] as? Object
+            capabilities = entitlements.map(IOSCapabilities.init)
             let app = (entitlements?["application-identifier"] ?? entitlements?["com.apple.application-identifier"]) as? String
             let teams = strings(plist["TeamIdentifier"])
             let prefixes = strings(plist["ApplicationIdentifierPrefix"]) + teams
@@ -308,6 +311,6 @@ struct SigningProfile: Sendable {
         devices.removeAll()
         #endif
         return Self(kind: kind, fields: fields, validity: validity, permissions: permissions,
-                    devices: devices, source: source, embedded: embedded)
+                    devices: devices, source: source, embedded: embedded, capabilities: capabilities)
     }
 }

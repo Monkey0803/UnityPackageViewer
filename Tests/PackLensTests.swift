@@ -390,9 +390,7 @@ extension PackLensTests {
 
 extension PackLensTests {
     func testBinaryAndroidManifest() throws {
-        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("Fixtures/Manifest.axml")
-        let data = try Data(contentsOf: fixture)
+        let data = try fixtureData("Manifest.axml")
         let apk = try Archive(package("test.apk", files: ["AndroidManifest.xml": data]))
         let overview = try PackageOverview(apk)
         XCTAssertEqual(overview.identifier, "org.example.packlens")
@@ -1823,9 +1821,7 @@ extension PackLensTests {
 extension PackLensTests {
     // Compiled by AAPT2 and extracted from a bundletool-generated test bundle.
     private func bundleFixture(_ name: String) throws -> Data {
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("Fixtures/Bundle\(name).pb")
-        return try Data(contentsOf: url)
+        try fixtureData("Bundle\(name).pb")
     }
 
     func testBundleOverviewAndAnalysis() throws {
@@ -2115,7 +2111,7 @@ extension PackLensTests {
 }
 
 extension PackLensTests {
-    private func iconFixture(_ file: String) throws -> Data {
+    private func fixtureData(_ file: String) throws -> Data {
         try Data(contentsOf: sample.deletingLastPathComponent().appendingPathComponent("Tests/Fixtures/" + file))
     }
 
@@ -2128,7 +2124,7 @@ extension PackLensTests {
         var files = [
             prefix + "Info.plist": try PropertyListSerialization.data(fromPropertyList: plist, format: .binary, options: 0),
             prefix + "Logo@3x.png": Data("invalid".utf8),
-            prefix + "Logo@2x.png": try iconFixture("IconCgBI.png"),
+            prefix + "Logo@2x.png": try fixtureData("IconCgBI.png"),
             prefix + "Frameworks/Logo.png": try Data(contentsOf: sample.deletingLastPathComponent()
                 .appendingPathComponent("docs/images/packlens.png"))
         ]
@@ -2163,10 +2159,10 @@ extension PackLensTests {
         let prefix = bundle ? "base/" : ""
         return try package(bundle ? "Demo.aab" : "Demo.apk", files: [
             bundle ? "base/manifest/AndroidManifest.xml" : "AndroidManifest.xml":
-                try bundle ? bundleFixture("IconManifest") : iconFixture("IconManifest.axml"),
+                try bundle ? bundleFixture("IconManifest") : fixtureData("IconManifest.axml"),
             bundle ? "base/resources.pb" : "resources.arsc":
-                try bundle ? bundleFixture("IconResources") : iconFixture("IconResources.arsc"),
-            prefix + "res/mipmap-xhdpi-v4/launcher.png": try iconFixture("IconCgBI.png")
+                try bundle ? bundleFixture("IconResources") : fixtureData("IconResources.arsc"),
+            prefix + "res/mipmap-xhdpi-v4/launcher.png": try fixtureData("IconCgBI.png")
         ])
     }
 
@@ -2187,7 +2183,7 @@ extension PackLensTests {
             "AndroidManifest.xml": Data(manifest.utf8),
             "res/mipmap-anydpi-v26/app.xml": Data(adaptive.utf8),
             "res/drawable/logo.xml": Data(vector.utf8),
-            "res/mipmap-hdpi/app.webp": try iconFixture("Icon.webp")
+            "res/mipmap-hdpi/app.webp": try fixtureData("Icon.webp")
         ]
         func overview() throws -> PackageOverview {
             try PackageOverview(Archive(package(UUID().uuidString + ".apk", files: files)), includeIcon: true)
@@ -2236,5 +2232,388 @@ extension PackLensTests {
                 XCTAssertEqual(session.overview?.icon?.width, 24, "mode \(mode), \(appearance)")
             }
         }
+    }
+}
+
+extension PackLensTests {
+    // Components.axml and Components.pb are compiled from Components.xml with
+    // aapt2 link, respectively without and with --proto-format.
+    func testAndroidComponentsAcrossManifestFormats() throws {
+        for ext in ["xml", "axml", "pb"] {
+            let path = ext == "pb" ? "base/manifest/AndroidManifest.xml" : "AndroidManifest.xml"
+            let bytes = try fixtureData("Components." + ext)
+            let archive = try Archive(package("components-\(ext)." + (ext == "pb" ? "aab" : "apk"), files: [path: bytes]))
+            let info = try PackageOverview(archive)
+            XCTAssertEqual(info.components.map(\.kind), [.activity, .activity, .alias, .service, .receiver, .provider], ext)
+            XCTAssertEqual(info.components.map(\.name), [
+                "org.example.demo.Home", "org.example.demo.Details", "org.example.demo.Shortcut",
+                "other.lib.Sync", "org.example.demo.Notify", "org.example.demo.Data"
+            ], ext)
+            XCTAssertEqual(info.launchers.map(\.name), ["org.example.demo.Home", "org.example.demo.Shortcut"], ext)
+            XCTAssertEqual(info.launchers.map(\.disabled), [false, true], ext)
+            XCTAssertEqual(info.launchers.last?.target, "org.example.demo.Home", ext)
+            let nodes = try Manifest(data: bytes).analyze()
+            XCTAssertEqual(nodes.first { $0.label == "Launcher Activity (2)" }?.children?.map(\.label),
+                           info.launchers.map(\.displayName), ext)
+        }
+    }
+
+    func testAndroidComponentsFromFeatureModules() throws {
+        let feature = """
+        <manifest><application><activity name=".Search"><intent-filter>
+          <action name="android.intent.action.MAIN"/><category name="android.intent.category.LAUNCHER"/>
+        </intent-filter></activity></application></manifest>
+        """
+        let archive = try Archive(package("modules.aab", files: [
+            "base/manifest/AndroidManifest.xml": try bundleFixture("Manifest"),
+            "search/manifest/AndroidManifest.xml": Data(feature.utf8),
+            "broken/manifest/AndroidManifest.xml": Data([0x0a, 0xff])
+        ]))
+        let info = try PackageOverview(archive)
+        XCTAssertEqual(info.components.map(\.module), ["base", "search"])
+        XCTAssertEqual(info.launchers.map(\.name), ["org.example.packlens.Search"])
+        XCTAssertNotNil(info.manifestNotice)
+    }
+
+    func testAndroidComponentsExcludeUnrelatedFilters() throws {
+        let xml = """
+        <manifest package="org.demo">
+          <queries><provider name=".External"/></queries>
+          <application>
+            <activity name="First"><intent-filter><action name="android.intent.action.MAIN"/></intent-filter></activity>
+            <activity name="Second"><intent-filter><category name="android.intent.category.LAUNCHER"/></intent-filter></activity>
+            <service name=".Sync"><intent-filter>
+              <action name="android.intent.action.MAIN"/><category name="android.intent.category.LAUNCHER"/>
+            </intent-filter></service>
+            <activity name=".Third"><intent-filter><action name="android.intent.action.MAIN"/>
+              <category name="android.intent.category.DEFAULT"/></intent-filter></activity>
+          </application>
+        </manifest>
+        """
+        let summary = try Manifest(data: Data(xml.utf8)).summary()
+        XCTAssertEqual(summary.components.count, 4)
+        XCTAssertFalse(summary.components.contains(where: \.isLauncher))
+    }
+}
+
+extension PackLensTests {
+    func testIOSDeepLinksAndTransportPolicy() throws {
+        let info: [String: Any] = [
+            "CFBundleIdentifier": "org.example.main",
+            "CFBundleURLTypes": [["CFBundleURLSchemes": ["demo", "Demo", "pay", ""]], ["CFBundleURLSchemes": ["login"]]],
+            "LSApplicationQueriesSchemes": ["external", "external"],
+            "NSAppTransportSecurity": [
+                "NSAllowsArbitraryLoads": false, "NSAllowsArbitraryLoadsInWebContent": true,
+                "NSPinnedDomains": ["secure.example.org": ["NSPinnedCAIdentities": [["SPKI-SHA256-BASE64": "sample"]]]],
+                "NSExceptionDomains": ["example.org": [
+                    "NSIncludesSubdomains": true, "NSExceptionAllowsInsecureHTTPLoads": true,
+                    "NSExceptionMinimumTLSVersion": "TLSv1.2", "NSExceptionRequiresForwardSecrecy": false
+                ]]
+            ]
+        ]
+        let plist = try PropertyListSerialization.data(fromPropertyList: info, format: .binary, options: 0)
+        let path = "Payload/Main.app/Info.plist"
+        let archive = try Archive(package("links.ipa", files: [path: plist]))
+        let config = try XCTUnwrap(PackageOverview(archive).ios)
+        XCTAssertEqual(config.schemes, ["demo", "pay", "login"])
+        XCTAssertEqual(config.queries, ["external"])
+        XCTAssertTrue(config.ats.contains("NSAllowsArbitraryLoads = false"))
+        XCTAssertTrue(config.ats.contains("NSAllowsArbitraryLoadsInWebContent = true"))
+        XCTAssertTrue(config.ats.contains { $0.contains("secure.example.org") && $0.contains("NSPinnedCAIdentities · 1 项") })
+        let domain = try XCTUnwrap(config.ats.first { $0.contains("example.org") })
+        for item in ["NSIncludesSubdomains = true", "NSExceptionAllowsInsecureHTTPLoads = true",
+                     "NSExceptionMinimumTLSVersion = TLSv1.2", "NSExceptionRequiresForwardSecrecy = false"] {
+            XCTAssertTrue(domain.contains(item), item)
+        }
+        let labels = binaryLabels(archive.analysis(for: try XCTUnwrap(archive.entries.first { $0.path == path })))
+        XCTAssertTrue(labels.contains("login"))
+        XCTAssertTrue(labels.contains(domain))
+        let mac = try Archive(package("desktop.zip", files: ["Demo.app/Contents/Info.plist": plist]))
+        XCTAssertNil(try PackageOverview(mac).ios)
+    }
+
+    func testIOSCapabilitiesFromSignatureAndProfile() throws {
+        let groups = "com.apple.security.application-groups"
+        let domains = "com.apple.developer.associated-domains"
+        let values = [groups: ["group.org.demo", "group.org.demo"],
+                      domains: ["applinks:*.example.org", "webcredentials:login.example.org",
+                                "applinks:test.example.org?mode=developer", "activitycontinuation:example.org"]]
+        let xml = try PropertyListSerialization.data(fromPropertyList: values, format: .xml, options: 0)
+        let length = UInt32(xml.count + 28)
+        var executable = Data()
+        // Mach-O with LC_CODE_SIGNATURE pointing at one XML entitlements blob.
+        for value: UInt32 in [0xfeedfacf, 0x0100000c, 0, 2, 1, 16, 0, 0, 0x1d, 16, 48, length] {
+            withUnsafeBytes(of: value.littleEndian) { executable.append(contentsOf: $0) }
+        }
+        for value: UInt32 in [0xfade0cc0, length, 1, 5, 20, 0xfade7171, length - 20] {
+            withUnsafeBytes(of: value.bigEndian) { executable.append(contentsOf: $0) }
+        }
+        executable.append(xml)
+        _ = try makeCertificate()
+        let allowed = ["Entitlements": [domains: ["*"], groups: ["group.org.other"]]]
+        let data = try PropertyListSerialization.data(fromPropertyList: allowed, format: .xml, options: 0)
+        let profile = try signedProfile(data, name: "embedded.mobileprovision")
+        let info = try PropertyListSerialization.data(fromPropertyList: ["CFBundleExecutable": "Demo"], format: .binary, options: 0)
+        let root = "Payload/Demo.app/"
+        var files = [root + "Info.plist": info, root + "Demo": executable,
+                     root + "embedded.mobileprovision": try Data(contentsOf: profile)]
+        let overview = try PackageOverview(Archive(package("signed.ipa", files: files)))
+        let config = try XCTUnwrap(overview.ios)
+        XCTAssertEqual(config.signed?.groups, ["group.org.demo"])
+        XCTAssertEqual(config.signed?.domains, values[domains])
+        XCTAssertEqual(config.signed?.universalLinks, ["*.example.org", "test.example.org?mode=developer"])
+        XCTAssertEqual(config.profile?.groups, ["group.org.other"])
+        XCTAssertEqual(config.profile?.domains, ["*"])
+        XCTAssertTrue(overview.permissionNames.contains("代码签名 · " + domains))
+        files[root + "Demo"] = Data(executable.dropLast())
+        let fallback = try XCTUnwrap(PackageOverview(Archive(package("broken.ipa", files: files))).ios)
+        XCTAssertNil(fallback.signed)
+        XCTAssertEqual(fallback.profile?.domains, ["*"])
+        XCTAssertEqual(fallback.sections.first { $0.title == "Universal Links" }?.items, [])
+    }
+
+    func testIOSMalformedAndAbsentSettings() {
+        let config = IOSConfiguration(info: [
+            "CFBundleURLTypes": ["bad", ["CFBundleURLSchemes": [42, "demo", " "]]],
+            "NSAppTransportSecurity": ["NSExceptionDomains": ["broken.test": false]]
+        ])
+        XCTAssertEqual(config.schemes, ["demo"])
+        XCTAssertEqual(config.ats, ["例外域名 · broken.test · 格式无效"])
+        XCTAssertTrue(IOSConfiguration(info: [:]).ats.isEmpty)
+    }
+}
+
+extension PackLensTests {
+    func testSDKAndroidMultiDexAndFeatureModules() throws {
+        // D8 fixture built from empty stub classes, including React and a
+        // misleading com.google.firebaseother namespace as negative controls.
+        let dex = try fixtureData("SDKClasses.dex")
+        let manifest = Data("""
+        <manifest package="org.demo"><application>
+          <provider name="com.google.firebase.provider.FirebaseInitProvider"/>
+          <activity name="com.facebook.FacebookActivity"/>
+          <service name="com.adjust.sdk.AdjustService"/>
+          <receiver name="com.appsflyer.SingleInstallBroadcastReceiver"/>
+        </application></manifest>
+        """.utf8)
+        for bundle in [true, false] {
+            let path = bundle ? "feature/dex/classes2.dex" : "classes2.dex"
+            let xml = bundle ? "feature/manifest/AndroidManifest.xml" : "AndroidManifest.xml"
+            let properties = bundle ? "base/root/firebase-common.properties" : "firebase-common.properties"
+            var files = [path: dex, xml: manifest,
+                         properties: Data("version=21.0.0\nclient=firebase-common\n".utf8)]
+            if bundle { files["base/manifest/AndroidManifest.xml"] = try bundleFixture("Manifest") }
+            let archive = try Archive(package(bundle ? "sdk.aab" : "sdk.apk", files: files))
+            let report = try XCTUnwrap(PackageOverview(archive, includeSDKs: true).sdks)
+            XCTAssertFalse(report.incomplete)
+            XCTAssertEqual(report.matches.map(\.name), ["Adjust", "AppsFlyer", "Facebook", "Firebase", "Sentry"])
+            for match in report.matches {
+                XCTAssertTrue(match.evidence.contains { $0.code && $0.path == path })
+                if match.name != "Sentry" { XCTAssertTrue(match.evidence.contains { $0.path == xml }) }
+            }
+            let evidence = report.matches.flatMap(\.evidence)
+            XCTAssertTrue(evidence.contains { $0.path == properties && $0.detail.contains("21.0.0") })
+            XCTAssertFalse(evidence.contains { $0.detail.contains("React") || $0.detail.contains("firebaseother") })
+        }
+    }
+
+    func testSDKRejectsStringsAndMalformedDex() throws {
+        var dex = try fixtureData("SDKClasses.dex")
+        var budget = 0
+        XCTAssertThrowsError(try BinaryImage(dex).visitDexClasses(budget: &budget) { _ in })
+        for offset in [32, 36, 40, 60, 68, 100] {
+            var damaged = dex
+            damaged.replaceSubrange(offset..<(offset + 4), with: Data(repeating: 255, count: 4))
+            budget = 100
+            XCTAssertThrowsError(try BinaryImage(damaged).visitDexClasses(budget: &budget) { _ in })
+        }
+        dex.replaceSubrange(96..<104, with: Data(count: 8))
+        let xml = Data("""
+        <manifest package="org.demo"><application>
+          <activity name="com.facebook.react.ReactActivity"/>
+          <service name="com.adjust.sdkfake.App"/>
+          <activity-alias name="com.appsflyer.Fake" targetActivity=".Main"/>
+        </application></manifest>
+        """.utf8)
+        var files = ["AndroidManifest.xml": xml, "classes.dex": dex,
+                     "assets/classes.dex": try fixtureData("SDKClasses.dex"),
+                     "assets/Firebase.txt": Data("FBSDKSettings".utf8)]
+        let clean = try Archive(package("clean.apk", files: files))
+        let report = try XCTUnwrap(PackageOverview(clean, includeSDKs: true).sdks)
+        XCTAssertTrue(report.matches.isEmpty)
+        XCTAssertFalse(report.incomplete)
+        files["classes.dex"] = Data(dex.prefix(80))
+        let damaged = try Archive(package("damaged.apk", files: files))
+        let info = try PackageOverview(damaged, includeSDKs: true)
+        XCTAssertEqual(info.identifier, "org.demo")
+        XCTAssertEqual(info.sdks?.incomplete, true)
+    }
+
+    func testSDKAppleStaticClassesFrameworksAndResources() throws {
+        // One 64-bit LC_SEGMENT_64 with a single __objc_classname section.
+        let names = Data("FIRApp\0FBSDKSettings\0AppsFlyerLib\0ADJConfig\0".utf8)
+        var binary = Data(count: 184)
+        for (offset, value): (Int, UInt32) in [(0, 0xfeedfacf), (4, 0x0100000c), (12, 2), (16, 1),
+                                               (20, 152), (32, 0x19), (36, 152), (96, 1),
+                                               (144, UInt32(names.count)), (152, 184)] {
+            withUnsafeBytes(of: value.littleEndian) { binary.replaceSubrange(offset..<(offset + 4), with: $0) }
+        }
+        binary.replaceSubrange(104..<120, with: "__objc_classname".utf8)
+        binary.append(names)
+        let app = "Payload/Demo.app/"
+        let framework = app + "Frameworks/AdjustSdk.framework/"
+        let plist = try PropertyListSerialization.data(fromPropertyList: [
+            "CFBundleExecutable": "Demo", "FacebookAppID": "private-id", "GADApplicationIdentifier": "secret"
+        ], format: .binary, options: 0)
+        let version = try PropertyListSerialization.data(fromPropertyList: ["CFBundleShortVersionString": "5.1.0"],
+                                                          format: .binary, options: 0)
+        let archive = try Archive(package("sdk.ipa", files: [
+            app + "Info.plist": plist, app + "Demo": binary,
+            framework + "AdjustSdk": Data(binary.prefix(16)) + Data(count: 16),
+            framework + "Info.plist": version, app + "FirebaseCore_Privacy.bundle/PrivacyInfo.xcprivacy": Data(),
+            app + "notes.txt": Data("SentryClient".utf8), "other/UnityAds.framework/UnityAds": binary
+        ]))
+        let report = try XCTUnwrap(PackageOverview(archive, includeSDKs: true).sdks)
+        XCTAssertFalse(report.incomplete)
+        XCTAssertEqual(report.matches.filter(\.hasCode).map(\.name), ["Adjust", "AppsFlyer", "Facebook", "Firebase"])
+        XCTAssertEqual(report.matches.filter { !$0.hasCode }.map(\.name), ["Google Mobile Ads"])
+        let evidence = report.matches.flatMap(\.evidence)
+        XCTAssertTrue(evidence.contains { $0.detail == "AdjustSdk.framework · 5.1.0" })
+        XCTAssertTrue(evidence.contains { $0.detail == "FirebaseCore_Privacy.bundle" })
+        XCTAssertFalse(evidence.contains { $0.detail.contains("private-id") || $0.detail.contains("secret") })
+        XCTAssertTrue(evidence.allSatisfy { archive.entries.map(\.path).contains($0.path) })
+    }
+}
+
+extension PackLensTests {
+    func testPermissionCategoriesPreserveDeclarations() throws {
+        let names = ["android.permission.CAMERA", "android.permission.ACCESS_FINE_LOCATION",
+                     "android.permission.READ_MEDIA_IMAGES", "android.permission.INTERNET",
+                     "android.permission.RECORD_AUDIO", "android.permission.BLUETOOTH_CONNECT",
+                     "android.permission.READ_CONTACTS", "android.permission.READ_CALENDAR",
+                     "android.permission.CALL_PHONE", "android.permission.POST_NOTIFICATIONS",
+                     "android.permission.BODY_SENSORS", "com.google.android.gms.permission.AD_ID",
+                     "android.permission.WAKE_LOCK", "org.demo.permission.CAMERA"]
+        let declarations = names.map { "<uses-permission name=\"\($0)\"/>" }.joined()
+        let archive = try Archive(package("groups.apk", files: [
+            "AndroidManifest.xml": Data("<manifest package=\"org.demo\">\(declarations)<application/></manifest>".utf8)
+        ]))
+        let info = try PackageOverview(archive)
+        XCTAssertEqual(info.permissionGroups.map(\.category), PermissionCategory.allCases)
+        XCTAssertEqual(info.permissions, names)
+        let groups = PermissionGroup.groups(permissions: [
+            "代码签名 · com.apple.security.application-groups", "描述文件 · aps-environment"
+        ], descriptions: ["NSCameraUsageDescription": "定位网络", "NSLocationAlwaysAndWhenInUseUsageDescription": "位置",
+                          "NSLocalNetworkUsageDescription": "发现设备", "NSUnrecognizedUsageDescription": "相机"])
+        XCTAssertEqual(groups.map(\.category), [.camera, .location, .storage, .network, .notifications, .other])
+        XCTAssertEqual(groups[0].items, ["NSCameraUsageDescription · 定位网络"])
+        XCTAssertEqual(groups[2].items, ["代码签名 · com.apple.security.application-groups"])
+        XCTAssertEqual(groups.last?.items, ["NSUnrecognizedUsageDescription · 相机"])
+        let json = try AnalysisReport(archive: archive).data(.json)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: json) as? [String: Any])
+        let item = try XCTUnwrap((object["packages"] as? [[String: Any]])?.first)
+        XCTAssertEqual((item["permissionGroups"] as? [[String: Any]])?.count, names.count)
+        XCTAssertEqual(item["permissions"] as? [String], names.sorted())
+    }
+
+    private func sdkArchive(_ name: String, component: String, versions: [String: String], broken: Bool = false) throws -> Archive {
+        let bundle = name.hasSuffix(".aab")
+        let manifest = """
+        <manifest package="org.demo"><uses-permission name="android.permission.CAMERA"/>
+        <application><service name="\(component)"/></application></manifest>
+        """
+        var files = [bundle ? "base/manifest/AndroidManifest.xml" : "AndroidManifest.xml": Data(manifest.utf8)]
+        for (module, version) in versions {
+            let client = String(module.split(separator: "/").last ?? "")
+            files[module + ".properties"] = Data("client=\(client)\nversion=\(version)\n".utf8)
+        }
+        if broken { files[bundle ? "base/dex/classes.dex" : "classes.dex"] = Data([1, 2]) }
+        return try Archive(package(name, files: files))
+    }
+
+    func testSDKDifferencesAcrossAPKAndBundleAndExport() throws {
+        let old = try sdkArchive("old.apk", component: "com.adjust.sdk.Sync",
+                                 versions: ["firebase-common": "20.1.0", "firebase-auth": "3.2.0"])
+        let new = try sdkArchive("new.aab", component: "com.appsflyer.Tracker",
+                                 versions: ["base/root/firebase-common": "21.0.0", "feature/root/firebase-auth": "3.3.1"])
+        let pair = try PackageComparison(old: old, new: new)
+        let info = try PackageInfoDifference(pair)
+        let changes = info.sections.flatMap(\.changes)
+        XCTAssertEqual(changes.count, 3)
+        let rows = info.sections.flatMap(\.rows)
+        XCTAssertEqual(Set(rows.map(\.id)).count, rows.count)
+        XCTAssertEqual(rows.filter { $0.kind != .unchanged }.map(\.id), changes.map(\.id))
+        XCTAssertEqual(changes.first { $0.label == "Adjust" }?.kind, .removed)
+        XCTAssertEqual(changes.first { $0.label == "AppsFlyer" }?.kind, .added)
+        let version = try XCTUnwrap(changes.first { $0.label == "Firebase" })
+        XCTAssertEqual(version.kind, .modified)
+        XCTAssertTrue(version.old?.contains("firebase-common · 20.1.0") == true)
+        XCTAssertTrue(version.new?.contains("firebase-auth · 3.3.1") == true)
+        let reverse = try PackageInfoDifference(PackageComparison(old: new, new: old))
+        XCTAssertEqual(reverse.sections.flatMap(\.changes).first { $0.label == "Adjust" }?.kind, .added)
+        XCTAssertEqual(try PackageInfoDifference(PackageComparison(old: old, new: old)).count, 0)
+        let report = try AnalysisReport(comparison: pair)
+        for format in ReportFormat.allCases {
+            let text = String(decoding: try report.data(format), as: UTF8.self)
+            for token in ["第三方 SDK · 新增", "第三方 SDK · 移除", "第三方 SDK · 版本变化", "20.1.0", "21.0.0", "相机"] {
+                XCTAssertTrue(text.contains(token), "\(format) · \(token)")
+            }
+        }
+    }
+
+    func testSDKUnknownOrConflictingVersionsAndFailedScans() throws {
+        let old = try sdkArchive("old.apk", component: "com.adjust.sdk.Sync",
+                                 versions: ["firebase-common": "20", "firebase-auth": "4"])
+        let new = try sdkArchive("new.aab", component: "com.adjust.sdk.Sync", versions: [
+            "base/root/firebase-common": "21", "feature/root/firebase-common": "22",
+            "base/root/firebase-auth": "unknown", "base/root/firebase-installations": "5"
+        ])
+        let report = try PackageInfoDifference(PackageComparison(old: old, new: new))
+        XCTAssertEqual(report.count, 0)
+        XCTAssertEqual(report.sections.flatMap(\.rows).first { $0.label == "Firebase" }?.kind, .unchanged)
+        let damaged = try sdkArchive("broken.apk", component: "org.demo.Sync", versions: [:], broken: true)
+        for pair in [try PackageComparison(old: old, new: damaged), try PackageComparison(old: damaged, new: old)] {
+            let info = try PackageInfoDifference(pair)
+            XCTAssertTrue(info.notices.contains { $0.contains("SDK 扫描不完整") })
+            XCTAssertTrue(info.sections.contains { $0.title == "权限 · 相机" })
+            XCTAssertEqual(info.count, 0)
+        }
+    }
+
+    func testSDKFrameworkVersionsAndApplePermissionDiff() throws {
+        func app(_ name: String, _ version: String, _ description: String) throws -> Archive {
+            let root = "Payload/Demo.app/"
+            let path = root + "Frameworks/AppsFlyerLib.framework/"
+            let plist = try PropertyListSerialization.data(fromPropertyList: ["NSPhotoLibraryUsageDescription": description],
+                                                           format: .binary, options: 0)
+            let metadata = try PropertyListSerialization.data(fromPropertyList: ["CFBundleShortVersionString": version],
+                                                              format: .binary, options: 0)
+            return try Archive(package(name, files: [root + "Info.plist": plist, path + "Info.plist": metadata]))
+        }
+        let pair = try PackageComparison(old: app("old.ipa", "6.2.0", "图片"), new: app("new.ipa", "6.3.0", "选择图片"))
+        let report = try PackageInfoDifference(pair)
+        XCTAssertEqual(report.count, 2)
+        let sdk = try XCTUnwrap(report.sections.first { $0.title == "第三方 SDK · 版本变化" }?.changes.first)
+        XCTAssertEqual(sdk.label, "AppsFlyer")
+        XCTAssertTrue(sdk.new?.contains("6.3.0") == true)
+        XCTAssertEqual(report.sections.first { $0.title == "权限 · 存储与媒体" }?.changes.first?.old, "图片")
+    }
+}
+
+extension PackLensTests {
+    func testSDKMavenVersionsMatchCoordinates() throws {
+        func build(_ name: String, _ version: String) throws -> Archive {
+            let manifest = Data("<manifest package=\"org.demo\"><application/></manifest>".utf8)
+            let metadata = Data("groupId=com.appsflyer\nartifactId=af-android-sdk\nversion=\(version)\n".utf8)
+            return try Archive(package(name, files: [
+                "AndroidManifest.xml": manifest,
+                "META-INF/maven/com.appsflyer/af-android-sdk/pom.properties": metadata,
+                "META-INF/maven/com.adjust.sdk/adjust-android/pom.properties": metadata
+            ]))
+        }
+        let pair = try PackageComparison(old: build("a.apk", "6.15.0"), new: build("b.apk", "6.17.0"))
+        let changes = try PackageInfoDifference(pair).sections.flatMap(\.changes)
+        XCTAssertEqual(changes.map(\.label), ["AppsFlyer"])
+        XCTAssertTrue(changes.first?.new?.contains("af-android-sdk · 6.17.0") == true)
     }
 }

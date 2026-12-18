@@ -59,7 +59,6 @@ struct ReportDocument {
         note("包体积 \(Self.signed(diff.packageDeltaBytes)) B　展开体积 \(Self.signed(diff.expandedDeltaBytes)) B")
         note(ChangeKind.allCases.map { "\($0.rawValue) \(diff.counts[$0.rawValue, default: 0])" }.joined(separator: "　"))
         for warning in diff.notices { note(warning) }
-        if !diff.notices.isEmpty { note("清单不完整，已跳过权限对比。") }
         heading("包信息变更（\(diff.fields.count)）", level: 3)
         if diff.fields.isEmpty { note("已比较的字段没有变化") }
         else {
@@ -99,10 +98,12 @@ struct ReportDocument {
         if item.signatures.isEmpty { note("未读取到签名信息") }
         else { try table(["字段", "值"], item.signatures) { [$0.label, $0.value] } }
         heading("权限与用途说明", level: 3)
-        if item.permissions.isEmpty && item.usageDescriptions.isEmpty { note("未读取到权限声明") }
-        if !item.permissions.isEmpty { try table(["权限与授权项"], item.permissions) { [$0] } }
-        if !item.usageDescriptions.isEmpty {
-            try table(["用途", "说明"], item.usageDescriptions.keys.sorted()) { [$0, item.usageDescriptions[$0]] }
+        if item.permissionGroups.isEmpty { note("未读取到权限声明") }
+        let declarations = item.permissionGroups.flatMap { group in
+            group.items.map { (group.category.rawValue, $0) }
+        }
+        if !declarations.isEmpty {
+            try table(["类别", "权限与授权项、用途说明"], declarations) { [$0.0, $0.1] }
         }
     }
 

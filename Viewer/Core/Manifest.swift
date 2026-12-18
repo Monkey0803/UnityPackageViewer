@@ -1,5 +1,33 @@
 import Foundation
 
+struct AndroidComponent: Sendable {
+    enum Kind: String, CaseIterable, Sendable {
+        case activity, alias = "activity-alias", service, receiver, provider
+
+        var title: String { self == .alias ? "Activity Alias" : rawValue.capitalized }
+    }
+
+    let kind: Kind
+    let rawName: String
+    let rawTarget: String?
+    let disabled: Bool
+    var isLauncher = false
+    var package: String?
+    var module: String?
+
+    var name: String { qualified(rawName) }
+    var target: String? { rawTarget.map(qualified) }
+    var displayName: String {
+        name + (target.map { " → " + $0 } ?? "") + (disabled ? "（已声明禁用）" : "")
+    }
+
+    private func qualified(_ value: String) -> String {
+        guard let package, !package.isEmpty, package.utf8.count <= 1024 else { return value }
+        if value.hasPrefix(".") { return package + value }
+        return value.contains(".") ? value : package + "." + value
+    }
+}
+
 // AXML chunks and offsets are little endian. Never trust string lengths or attribute strides.
 struct Manifest {
     let data: Data
@@ -54,40 +82,82 @@ struct Manifest {
         var fields = [String: String]()
         var groups = [String: [String]]()
 
+        var components = [AndroidComponent]()
+        private var inApplication = false
+        private var appDisabled = false
+        private var inActivity = false
+        private var inFilter = false
+        private var hasMain = false
+        private var hasLauncher = false
+
+        init(drawable: Bool = false) { self.drawable = drawable }
+
         var permissions: Set<String> {
             Set((groups["uses-permission"] ?? []) + (groups["uses-permission-sdk-23"] ?? []) +
                 (groups["uses-permission-sdk-m"] ?? []))
         }
 
-        mutating func add(_ name: String, _ attributes: [String: String]) {
+        // All three XML readers supply the same zero-based element depth. Reset
+        // state on siblings so filters, activities and <queries> never mix.
+        mutating func add(_ name: String, _ attributes: [String: String], depth: Int) {
             if drawable {
                 if elements.count < 257 { elements.append((name, attributes)) }
                 return
             }
-            switch name {
-            case "manifest", "uses-sdk":
+            if depth <= 1 { inApplication = name == "application" && depth == 1 }
+            if depth <= 2 { inActivity = false }
+            if depth <= 3 {
+                inFilter = inActivity && depth == 3 && name == "intent-filter"
+                hasMain = false
+                hasLauncher = false
+            }
+            let disabled = attributes["enabled"] == "false" || attributes["enabled"] == "0"
+            switch (depth, name) {
+            case (0, "manifest"), (1, "uses-sdk"):
                 for key in Manifest.fields { if let value = attributes[key] { fields[key] = value } }
-            case "application":
+            case (1, "application"):
+                appDisabled = disabled
                 for key in ["label", "icon", "roundIcon"] { fields[key] = attributes[key] }
-            default:
-                if Manifest.keys.contains(name), let value = attributes["name"] {
-                    groups[name, default: []].append(value)
-                }
+            case (1, _) where Manifest.permissionKeys.contains(name):
+                if let value = attributes["name"] { groups[name, default: []].append(value) }
+            case (2, _) where inApplication:
+                guard let kind = AndroidComponent.Kind(rawValue: name),
+                      let value = attributes["name"], !value.isEmpty else { return }
+                inActivity = kind == .activity || kind == .alias
+                components.append(AndroidComponent(kind: kind, rawName: value,
+                    rawTarget: kind == .alias ? attributes["targetActivity"] : nil,
+                    disabled: appDisabled || disabled, package: fields["package"]))
+            case (4, _) where inFilter:
+                if name == "action", attributes["name"] == "android.intent.action.MAIN" { hasMain = true }
+                if name == "category", attributes["name"] == "android.intent.category.LAUNCHER" { hasLauncher = true }
+                if hasMain && hasLauncher { components[components.count - 1].isLauncher = true }
+            default: break
             }
         }
     }
 
     private static let fields = ["package", "versionName", "versionCode", "minSdkVersion", "targetSdkVersion"]
-    private static let keys = ["uses-permission", "uses-permission-sdk-23", "uses-permission-sdk-m", "activity", "activity-alias",
-                               "service", "receiver", "provider"]
+    private static let permissionKeys = ["uses-permission", "uses-permission-sdk-23", "uses-permission-sdk-m"]
+    private static let tags = Set(permissionKeys + AndroidComponent.Kind.allCases.map(\.rawValue) +
+        ["application", "manifest", "uses-sdk", "intent-filter", "action", "category"])
 
     func analyze() throws -> [AnalysisNode] {
         let result = try summary()
         var info = Self.fields.compactMap { key in result.fields[key].map { AnalysisNode("\(key) · \($0)") } }
         if let label = result.fields["label"] { info.append(AnalysisNode("label · " + label)) }
-        for key in Self.keys {
+        for key in Self.permissionKeys {
             if let items = result.groups[key] {
                 info.append(AnalysisNode("\(key) (\(items.count))", items.map { AnalysisNode($0) }))
+            }
+        }
+        let launchers = result.components.filter(\.isLauncher)
+        if !launchers.isEmpty {
+            info.append(AnalysisNode("Launcher Activity (\(launchers.count))", launchers.map { AnalysisNode($0.displayName) }))
+        }
+        for kind in AndroidComponent.Kind.allCases {
+            let items = result.components.filter { $0.kind == kind }
+            if !items.isEmpty {
+                info.append(AnalysisNode("\(kind.rawValue) (\(items.count))", items.map { AnalysisNode($0.rawName) }))
             }
         }
         return info
@@ -114,6 +184,7 @@ struct Manifest {
         var pool = [String]()
         var result = Summary(drawable: drawable)
         var found = false
+        var depth = 0
         func string(_ index: Int) throws -> String {
             guard pool.indices.contains(index), pool[index].utf8.count <= 16384 else { throw invalid }
             return pool[index]
@@ -125,11 +196,20 @@ struct Manifest {
             guard header >= 8, cursor + header <= end, end <= data.count else { throw invalid }
             defer { cursor = end }
             if type == 1 { pool = try strings(cursor, header, end) }
+            if type == 0x103 {
+                guard depth > 0 else { throw invalid }
+                depth -= 1
+                continue
+            }
             guard type == 0x102 else { continue }
+            defer { depth += 1 }
             let base = cursor + header
             guard base + 20 <= end else { throw invalid }
             let name = try string(dword(base + 4))
-            guard drawable || Self.keys.contains(name) || name == "application" || name == "manifest" || name == "uses-sdk" else { continue }
+            guard drawable || Self.tags.contains(name) else {
+                result.add(name, [:], depth: depth)
+                continue
+            }
             let start = try base + word(base + 8)
             let stride = try word(base + 10)
             let count = try word(base + 12)
@@ -148,8 +228,8 @@ struct Manifest {
                     attributes[key] = Self.typedValue(Int(data[p + 15]), value)
                 }
             }
-            if name == "manifest" { found = true }
-            result.add(name, attributes)
+            if depth == 0 && name == "manifest" { found = true }
+            result.add(name, attributes, depth: depth)
         }
         guard drawable || found else { throw invalid }
         return result
@@ -159,15 +239,21 @@ struct Manifest {
 private final class PlainManifest: NSObject, XMLParserDelegate {
     var found = false
     var result = Manifest.Summary()
+    private var depth = 0
 
     func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
                 qualifiedName: String?, attributes: [String: String]) {
-        if name == "manifest" { found = true }
+        if depth == 0 && name == "manifest" { found = true }
         var fields = attributes
         for (key, value) in attributes where key.hasPrefix("android:") {
             fields[String(key.dropFirst(8))] = value
         }
-        result.add(name, fields)
+        result.add(name, fields, depth: depth)
+        depth += 1
+    }
+
+    func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
+        depth -= 1
     }
 }
 

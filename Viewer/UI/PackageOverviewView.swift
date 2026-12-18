@@ -4,7 +4,6 @@ import UniformTypeIdentifiers
 struct PackageOverviewView: View {
     @ObservedObject var session: Session
     let archive: Archive
-    @State private var expanded = false
     private let colors: [Color] = [.blue, .teal, .orange, .purple, .pink, .gray]
 
     var body: some View {
@@ -36,7 +35,7 @@ struct PackageOverviewView: View {
                     if let notice = info.manifestNotice {
                         Label(notice, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
                     }
-                    let permissions = info.permissions
+                    let groups = info.permissionGroups
                     HStack(spacing: 0) {
                         metric("文件数量", archive.fileCount.formatted())
                         Divider()
@@ -44,8 +43,14 @@ struct PackageOverviewView: View {
                         Divider()
                         metric("展开后", sizeText(archive.fileSize))
                         Divider()
-                        metric("权限与用途", info.missingMainManifest ? "—" : permissions.count.formatted())
+                        metric("权限与用途", info.missingMainManifest ? "—" : groups.reduce(0) { $0 + $1.items.count }.formatted())
                     }.padding(.vertical, 12).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+                    if archive.format == .apk || archive.format == .aab || !info.components.isEmpty {
+                        AndroidComponentsView(components: info.components, launchers: info.launchers,
+                                              incomplete: info.manifestNotice != nil)
+                    }
+                    if let ios = info.ios { IOSConfigurationView(configuration: ios) }
+                    if let sdks = info.sdks { SDKReportView(report: sdks, reveal: session.reveal) }
                     distribution(info.distribution)
                     Divider()
                     VStack(alignment: .leading, spacing: 9) {
@@ -66,16 +71,15 @@ struct PackageOverviewView: View {
                     Divider()
                     LazyVStack(alignment: .leading, spacing: 8) {
                         Label("权限与用途说明", systemImage: "hand.raised").font(.headline)
-                        if permissions.isEmpty {
+                        if groups.isEmpty {
                             Text("未读取到权限声明").foregroundStyle(.secondary)
                         }
-                        ForEach(0..<(expanded ? permissions.count : min(4, permissions.count)), id: \.self) { i in
-                            Text(permissions[i]).font(.callout)
-                        }
-                        if permissions.count > 4 {
-                            Button(expanded ? "收起" : "查看全部 \(permissions.count) 项") {
-                                expanded.toggle()
-                            }.buttonStyle(.link)
+                        ForEach(groups, id: \.category) { group in
+                            DisclosureGroup("\(group.category.rawValue) (\(group.items.count))") {
+                                OverviewRows(items: group.items) { item in
+                                    Text(verbatim: item).font(.callout).fixedSize(horizontal: false, vertical: true)
+                                }.padding(.top, 6)
+                            }
                         }
                     }
                     if !info.sources.isEmpty {
@@ -92,7 +96,7 @@ struct PackageOverviewView: View {
         } else {
             ProgressView("正在汇总包信息…").frame(maxWidth: .infinity, maxHeight: .infinity)
                 .task {
-                    let work = Task.detached(priority: .userInitiated) { try PackageOverview(archive, includeIcon: true) }
+                    let work = Task.detached(priority: .userInitiated) { try PackageOverview(archive, includeIcon: true, includeSDKs: true) }
                     let info = try? await withTaskCancellationHandler { try await work.value }
                         onCancel: { work.cancel() }
                     if !Task.isCancelled, session.archive === archive { session.overview = info }
@@ -194,4 +198,135 @@ private struct OverviewIcon: View {
         NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
     }
     #endif
+}
+
+private struct AndroidComponentsView: View {
+    let components: [AndroidComponent]
+    let launchers: [AndroidComponent]
+    let incomplete: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Launcher Activity · 启动入口", systemImage: "play.circle").font(.headline)
+            if launchers.isEmpty {
+                Text(incomplete ? "无法确认启动入口" : "未声明桌面启动入口").foregroundStyle(.secondary)
+            } else {
+                ComponentRows(items: launchers)
+            }
+            if !components.isEmpty {
+                Divider()
+                Label("Android 组件 · \(components.count)", systemImage: "square.grid.2x2").font(.headline)
+                ForEach(AndroidComponent.Kind.allCases, id: \.self) { kind in
+                    let items = components.filter { $0.kind == kind }
+                    if !items.isEmpty {
+                        DisclosureGroup("\(kind.title) (\(items.count))") {
+                            ComponentRows(items: items).padding(.top, 6)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct ComponentRows: View {
+    let items: [AndroidComponent]
+
+    var body: some View {
+        OverviewRows(items: items) { item in
+            HStack(alignment: .firstTextBaseline) {
+                Text(verbatim: item.displayName).font(.callout).fixedSize(horizontal: false, vertical: true)
+                if let module = item.module {
+                    Text(verbatim: module).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+}
+
+private struct OverviewRows<Item, Content: View>: View {
+    let items: [Item]
+    @ViewBuilder let row: (Item) -> Content
+    @State private var limit = 30
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            ForEach(0..<min(limit, items.count), id: \.self) { index in
+                row(items[index])
+            }
+            if limit < items.count {
+                Button("继续显示（剩余 \(items.count - limit) 项）") { limit += 30 }.buttonStyle(.link)
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct IOSConfigurationView: View {
+    let configuration: IOSConfiguration
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("iOS 配置与 Deep Link", systemImage: "link").font(.headline)
+            ForEach(configuration.sections, id: \.title) { section in
+                if section.items.isEmpty {
+                    HStack {
+                        Text(section.title)
+                        Spacer()
+                        Text("未读取到声明").foregroundStyle(.secondary)
+                    }
+                } else {
+                    DisclosureGroup("\(section.title) (\(section.items.count))") {
+                        OverviewRows(items: section.items) { value in
+                            Text(verbatim: value).font(.callout.monospaced())
+                                .fixedSize(horizontal: false, vertical: true)
+                        }.padding(.top, 6)
+                    }
+                }
+            }
+            Text(configuration.signed == nil
+                 ? "未读取到主程序的 XML 授权信息。描述文件仅表示允许范围。"
+                 : "Universal Links、App Groups 和 Associated Domains 来自主程序签名。未验签或联网验证域名。")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+private struct SDKReportView: View {
+    let report: SDKReport
+    let reveal: (String) -> Void
+
+    var body: some View {
+        let matches = report.matches
+        VStack(alignment: .leading, spacing: 10) {
+            Divider()
+            Label("第三方 SDK · \(matches.count)", systemImage: "shippingbox").font(.headline)
+            if matches.isEmpty {
+                Text("未匹配到已知 SDK 特征").foregroundStyle(.secondary)
+            }
+            ForEach(matches, id: \.name) { match in
+                DisclosureGroup {
+                    OverviewRows(items: match.evidence) { evidence in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(verbatim: evidence.detail).font(.callout).fixedSize(horizontal: false, vertical: true)
+                            Button { reveal(evidence.path) } label: {
+                                Label(evidence.path, systemImage: "doc.text").lineLimit(1).truncationMode(.middle)
+                            }.buttonStyle(.link).help(evidence.path)
+                        }
+                    }.padding(.top, 6)
+                } label: {
+                    HStack {
+                        Text(match.name)
+                        Spacer()
+                        Text(match.hasCode ? "代码特征" : "仅配置或资源").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            if report.incomplete {
+                Label("部分二进制文件损坏、不支持或超出扫描上限，结果可能不完整。", systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Text("基于包内静态特征识别。混淆或加密可能影响结果，命中不代表运行时已启用。")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
 }

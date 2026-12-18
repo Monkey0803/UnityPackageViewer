@@ -38,6 +38,11 @@ extension Archive {
             ]
             var summary = keys.compactMap { key in info[key].map { AnalysisNode("\(key) · \($0)") } }
             let prefix = String(item.path.dropLast(item.name.count))
+            if prefix.hasPrefix("Payload/"), prefix.hasSuffix(".app/") {
+                for section in IOSConfiguration(info: info).plistSections where !section.items.isEmpty {
+                    summary.append(AnalysisNode(section.title, section.items.map { AnalysisNode($0) }))
+                }
+            }
             var libraries = Set<String>()
             var targets = [String: String]()
             let executable = info["CFBundleExecutable"] as? String

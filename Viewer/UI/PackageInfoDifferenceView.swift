@@ -55,7 +55,7 @@ struct PackageInfoDifferenceView: View {
                                     }.padding(.horizontal, 10).padding(.vertical, 7)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .background(.quaternary.opacity(0.55), in: RoundedRectangle(cornerRadius: 6))
-                                    ForEach(rows, id: \.label) { row in
+                                    ForEach(rows) { row in
                                         line(row)
                                         Divider()
                                     }
@@ -64,9 +64,7 @@ struct PackageInfoDifferenceView: View {
                         }.textSelection(.enabled)
                     }
                 }
-                Text(report.notices.isEmpty
-                     ? "“—”表示该侧未读取到对应值。仅比较当前层已解析的字段，未验证签名。"
-                     : "清单不完整，已跳过权限对比。“—”表示该侧未读取到对应值。未验证签名。")
+                Text("“—”表示未读取到对应值。SDK 仅按静态特征比较，同一模块两侧版本明确时才判断版本变化。未验签。")
                     .font(.caption).foregroundStyle(.secondary)
             } else if let failure {
                 ContentUnavailableView(failure, systemImage: "exclamationmark.triangle")

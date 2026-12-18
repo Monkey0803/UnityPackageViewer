@@ -25,6 +25,9 @@
 		54DCB1E3E4EE0CA4FCB9EBB1 /* Archive.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7010944186BA711AF9F51AE /* Archive.swift */; };
 		B201925A4B8313A1BE8C890B /* PackageOverview.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20471EC4E5687DB9DD1F0A8 /* PackageOverview.swift */; };
 		B301925A4B8313A1BE8C890B /* PackageOverviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B30471EC4E5687DB9DD1F0A8 /* PackageOverviewView.swift */; };
+		BB01925A4B8313A1BE8C890B /* PermissionCategory.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0471EC4E5687DB9DD1F0A8 /* PermissionCategory.swift */; };
+		BA01925A4B8313A1BE8C890B /* SDKReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA0471EC4E5687DB9DD1F0A8 /* SDKReport.swift */; };
+		B901925A4B8313A1BE8C890B /* IOSConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = B90471EC4E5687DB9DD1F0A8 /* IOSConfiguration.swift */; };
 		B601925A4B8313A1BE8C890B /* AppIconReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B60471EC4E5687DB9DD1F0A8 /* AppIconReader.swift */; };
 		B501925A4B8313A1BE8C890B /* BundleManifest.swift in Sources */ = {isa = PBXBuildFile; fileRef = B50471EC4E5687DB9DD1F0A8 /* BundleManifest.swift */; };
 		B401925A4B8313A1BE8C890B /* APKSignature.swift in Sources */ = {isa = PBXBuildFile; fileRef = B40471EC4E5687DB9DD1F0A8 /* APKSignature.swift */; };
@@ -33,6 +36,9 @@
 		5AB7ED988ECF6264D63ED31B /* WindowDropTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C04FF3D0419AE1AD9EDC4BC /* WindowDropTests.swift */; };
 		B202EC527CF445DDEF682406 /* PackageOverview.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20471EC4E5687DB9DD1F0A8 /* PackageOverview.swift */; };
 		B302EC527CF445DDEF682406 /* PackageOverviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B30471EC4E5687DB9DD1F0A8 /* PackageOverviewView.swift */; };
+		BB02EC527CF445DDEF682406 /* PermissionCategory.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0471EC4E5687DB9DD1F0A8 /* PermissionCategory.swift */; };
+		BA02EC527CF445DDEF682406 /* SDKReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA0471EC4E5687DB9DD1F0A8 /* SDKReport.swift */; };
+		B902EC527CF445DDEF682406 /* IOSConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = B90471EC4E5687DB9DD1F0A8 /* IOSConfiguration.swift */; };
 		B602EC527CF445DDEF682406 /* AppIconReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B60471EC4E5687DB9DD1F0A8 /* AppIconReader.swift */; };
 		B502EC527CF445DDEF682406 /* BundleManifest.swift in Sources */ = {isa = PBXBuildFile; fileRef = B50471EC4E5687DB9DD1F0A8 /* BundleManifest.swift */; };
 		B402EC527CF445DDEF682406 /* APKSignature.swift in Sources */ = {isa = PBXBuildFile; fileRef = B40471EC4E5687DB9DD1F0A8 /* APKSignature.swift */; };
@@ -47,6 +53,9 @@
 		CE1EEDC9CB236C25973F8BB0 /* SigningView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE189938B5E1B206F2210993 /* SigningView.swift */; };
 		B2033183234929431B25FF15 /* PackageOverview.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20471EC4E5687DB9DD1F0A8 /* PackageOverview.swift */; };
 		B3033183234929431B25FF15 /* PackageOverviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B30471EC4E5687DB9DD1F0A8 /* PackageOverviewView.swift */; };
+		BB033183234929431B25FF15 /* PermissionCategory.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0471EC4E5687DB9DD1F0A8 /* PermissionCategory.swift */; };
+		BA033183234929431B25FF15 /* SDKReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA0471EC4E5687DB9DD1F0A8 /* SDKReport.swift */; };
+		B9033183234929431B25FF15 /* IOSConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = B90471EC4E5687DB9DD1F0A8 /* IOSConfiguration.swift */; };
 		B6033183234929431B25FF15 /* AppIconReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B60471EC4E5687DB9DD1F0A8 /* AppIconReader.swift */; };
 		B5033183234929431B25FF15 /* BundleManifest.swift in Sources */ = {isa = PBXBuildFile; fileRef = B50471EC4E5687DB9DD1F0A8 /* BundleManifest.swift */; };
 		B4033183234929431B25FF15 /* APKSignature.swift in Sources */ = {isa = PBXBuildFile; fileRef = B40471EC4E5687DB9DD1F0A8 /* APKSignature.swift */; };
@@ -158,6 +167,9 @@
 		27506F0EF492C186EEAD6FDD /* TextPane.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = TextPane.swift; path = Viewer/UI/TextPane.swift; sourceTree = "<group>"; };
 		B20471EC4E5687DB9DD1F0A8 /* PackageOverview.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PackageOverview.swift; path = Viewer/Core/PackageOverview.swift; sourceTree = "<group>"; };
 		B30471EC4E5687DB9DD1F0A8 /* PackageOverviewView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PackageOverviewView.swift; path = Viewer/UI/PackageOverviewView.swift; sourceTree = "<group>"; };
+		BB0471EC4E5687DB9DD1F0A8 /* PermissionCategory.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PermissionCategory.swift; path = Viewer/Core/PermissionCategory.swift; sourceTree = "<group>"; };
+		BA0471EC4E5687DB9DD1F0A8 /* SDKReport.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SDKReport.swift; path = Viewer/Core/SDKReport.swift; sourceTree = "<group>"; };
+		B90471EC4E5687DB9DD1F0A8 /* IOSConfiguration.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = IOSConfiguration.swift; path = Viewer/Core/IOSConfiguration.swift; sourceTree = "<group>"; };
 		B60471EC4E5687DB9DD1F0A8 /* AppIconReader.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = AppIconReader.swift; path = Viewer/Core/AppIconReader.swift; sourceTree = "<group>"; };
 		B50471EC4E5687DB9DD1F0A8 /* BundleManifest.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = BundleManifest.swift; path = Viewer/Core/BundleManifest.swift; sourceTree = "<group>"; };
 		B40471EC4E5687DB9DD1F0A8 /* APKSignature.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = APKSignature.swift; path = Viewer/Core/APKSignature.swift; sourceTree = "<group>"; };
@@ -319,6 +331,9 @@
 				B6831E607D7D529D594BFD9C /* Manifest.swift */,
 				B20471EC4E5687DB9DD1F0A8 /* PackageOverview.swift */,
 				B30471EC4E5687DB9DD1F0A8 /* PackageOverviewView.swift */,
+				BB0471EC4E5687DB9DD1F0A8 /* PermissionCategory.swift */,
+				BA0471EC4E5687DB9DD1F0A8 /* SDKReport.swift */,
+				B90471EC4E5687DB9DD1F0A8 /* IOSConfiguration.swift */,
 				B60471EC4E5687DB9DD1F0A8 /* AppIconReader.swift */,
 				B50471EC4E5687DB9DD1F0A8 /* BundleManifest.swift */,
 				B40471EC4E5687DB9DD1F0A8 /* APKSignature.swift */,
@@ -498,6 +513,9 @@
 				F4238BF5AD230015ABF27690 /* Manifest.swift in Sources */,
 				B202EC527CF445DDEF682406 /* PackageOverview.swift in Sources */,
 				B302EC527CF445DDEF682406 /* PackageOverviewView.swift in Sources */,
+				BB02EC527CF445DDEF682406 /* PermissionCategory.swift in Sources */,
+				BA02EC527CF445DDEF682406 /* SDKReport.swift in Sources */,
+				B902EC527CF445DDEF682406 /* IOSConfiguration.swift in Sources */,
 				B602EC527CF445DDEF682406 /* AppIconReader.swift in Sources */,
 				B502EC527CF445DDEF682406 /* BundleManifest.swift in Sources */,
 				B402EC527CF445DDEF682406 /* APKSignature.swift in Sources */,
@@ -550,6 +568,9 @@
 				7DBBD9C21FC733A57B2DFD40 /* Manifest.swift in Sources */,
 				B2033183234929431B25FF15 /* PackageOverview.swift in Sources */,
 				B3033183234929431B25FF15 /* PackageOverviewView.swift in Sources */,
+				BB033183234929431B25FF15 /* PermissionCategory.swift in Sources */,
+				BA033183234929431B25FF15 /* SDKReport.swift in Sources */,
+				B9033183234929431B25FF15 /* IOSConfiguration.swift in Sources */,
 				B6033183234929431B25FF15 /* AppIconReader.swift in Sources */,
 				B5033183234929431B25FF15 /* BundleManifest.swift in Sources */,
 				B4033183234929431B25FF15 /* APKSignature.swift in Sources */,
@@ -598,6 +619,9 @@
 				5DDEC01B807ACFCD25553A49 /* Manifest.swift in Sources */,
 				B201925A4B8313A1BE8C890B /* PackageOverview.swift in Sources */,
 				B301925A4B8313A1BE8C890B /* PackageOverviewView.swift in Sources */,
+				BB01925A4B8313A1BE8C890B /* PermissionCategory.swift in Sources */,
+				BA01925A4B8313A1BE8C890B /* SDKReport.swift in Sources */,
+				B901925A4B8313A1BE8C890B /* IOSConfiguration.swift in Sources */,
 				B601925A4B8313A1BE8C890B /* AppIconReader.swift in Sources */,
 				B501925A4B8313A1BE8C890B /* BundleManifest.swift in Sources */,
 				B401925A4B8313A1BE8C890B /* APKSignature.swift in Sources */,

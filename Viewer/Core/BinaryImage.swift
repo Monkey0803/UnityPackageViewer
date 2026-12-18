@@ -71,6 +71,7 @@ struct BinaryImage {
     struct CodeSignature {
         var certificates = [CertificateInfo]()
         var entitlements = [String]()
+        var capabilities: IOSCapabilities?
     }
 
     // Inspect the first Mach-O slice only. SuperBlob indexes and lengths are big endian.
@@ -101,6 +102,7 @@ struct BinaryImage {
             } else if slot == 5, magic == 0xfade7171,
                       let keys = try? PropertyListSerialization.propertyList(from: payload, format: nil) as? [String: Any] {
                 result.entitlements = keys.keys.sorted()
+                result.capabilities = IOSCapabilities(keys)
             }
         }
         return result
@@ -431,5 +433,102 @@ private extension BinaryImage {
             rows.append(AnalysisNode("依赖符号版本 (\(versions.count))", versions))
         }
         return rows
+    }
+}
+
+extension BinaryImage {
+    // Static libraries often end up inside the app or UnityFramework. Inspect
+    // only Objective-C class name sections, never arbitrary strings or code.
+    func visitClassNames(budget: inout Int, visit: (String) -> Void) throws {
+        if kind == .fat {
+            for (_, image) in try universalSlices() {
+                try image.visitClassNames(budget: &budget, visit: visit)
+            }
+            return
+        }
+        guard kind == .mach else { return }
+        try commands(limit: 8192) { command, item, length in
+            guard command == 1 || command == 0x19 else { return }
+            let wide = command == 0x19
+            let header = wide ? 72 : 56, stride = wide ? 80 : 68
+            let count = try item.number(header - 8)
+            guard length >= header, count <= 4096, count <= (length - header) / stride else { throw Self.invalid }
+            for index in 0..<count {
+                let base = header + index * stride
+                guard try item.bytes(base, 16).elementsEqual("__objc_classname".utf8) else { continue }
+                let size = try item.number(base + (wide ? 40 : 36), wide ? 8 : 4)
+                let offset = try item.number(base + (wide ? 48 : 40))
+                guard size <= budget else { throw Self.invalid }
+                budget -= size
+                let names = try bytes(offset, size)
+                var start = names.startIndex
+                for end in names.indices {
+                    if end % 16384 == 0 { try Task.checkCancellation() }
+                    guard names[end] == 0 else { continue }
+                    if (4...96).contains(end - start) { visit(String(decoding: names[start..<end], as: UTF8.self)) }
+                    start = end + 1
+                }
+            }
+        }
+    }
+
+    // class_def → type_id → string_id → descriptor. References in the string
+    // pool alone are not proof that the SDK is bundled.
+    func visitDexClasses(budget: inout Int, visit: (String) -> Void) throws {
+        try data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+            func word(_ offset: Int) -> Int {
+                Int(UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: offset, as: UInt32.self)))
+            }
+            var base = 0
+            var headers = 0
+            repeat {
+                headers += 1
+                try Task.checkCancellation()
+                guard headers <= 128, bytes.count - base >= 112, bytes[base..<(base + 4)].elementsEqual("dex\n".utf8),
+                      bytes[base + 7] == 0, word(base + 40) == 0x12345678 else { throw Self.invalid }
+                let version = String(decoding: bytes[(base + 4)..<(base + 7)], as: UTF8.self)
+                let header = version == "041" ? 120 : 112
+                let size = word(base + 32)
+                guard ["035", "037", "038", "039", "040", "041"].contains(version),
+                      word(base + 36) == header, size >= header, size <= bytes.count - base else { throw Self.invalid }
+                if header == 120 {
+                    guard word(base + 112) == bytes.count, word(base + 116) == base else { throw Self.invalid }
+                } else if size != bytes.count { throw Self.invalid }
+                func table(_ field: Int, stride: Int) throws -> (count: Int, offset: Int) {
+                    let count = word(base + field), offset = word(base + field + 4)
+                    guard count == 0 || (offset >= base + header && offset + count * stride <= bytes.count) else {
+                        throw Self.invalid
+                    }
+                    return (count, offset)
+                }
+                let strings = try table(56, stride: 4)
+                let types = try table(64, stride: 4)
+                let classes = try table(96, stride: 32)
+                guard classes.count <= budget else { throw Self.invalid }
+                budget -= classes.count
+                for i in 0..<classes.count {
+                    if i % 512 == 0 { try Task.checkCancellation() }
+                    let type = word(classes.offset + i * 32)
+                    guard type < types.count else { throw Self.invalid }
+                    let string = word(types.offset + type * 4)
+                    guard string < strings.count else { throw Self.invalid }
+                    var cursor = word(strings.offset + string * 4)
+                    guard cursor >= base + header else { throw Self.invalid }
+                    // Skip the ULEB128 UTF-16 length. SDK namespaces are ASCII.
+                    let start = cursor
+                    repeat {
+                        guard cursor < bytes.count, cursor - start < 5 else { throw Self.invalid }
+                        cursor += 1
+                    } while bytes[cursor - 1] >= 128
+                    guard cursor < bytes.count, bytes[cursor] == 0x4c else { throw Self.invalid } // L
+                    cursor += 1
+                    let end = min(cursor + 240, bytes.count)
+                    guard let stop = bytes[cursor..<end].firstIndex(of: 0), stop > cursor + 1,
+                          bytes[stop - 1] == 59 else { continue }
+                    visit(String(decoding: bytes[cursor..<(stop - 1)], as: UTF8.self))
+                }
+                base += size
+            } while base < bytes.count
+        }
     }
 }

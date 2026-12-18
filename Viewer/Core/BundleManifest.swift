@@ -93,6 +93,7 @@ private struct Proto {
         }
         if let primitive = try message(7) {
             if let value = try primitive.number(6) ?? primitive.number(7) { return String(value) }
+            if let value = try primitive.number(8) { return value == 0 ? "false" : "true" }
             for key in [3, 9, 10, 11, 12] {
                 if let value = try primitive.number(key), value <= UInt32.max {
                     return Manifest.typedValue(key == 3 ? 4 : 28, Int(value))
@@ -129,7 +130,7 @@ extension Manifest {
                         attributes[key] = try attribute.message(6)?.itemValue() ?? raw
                     }
                 }
-                result.add(name, attributes)
+                result.add(name, attributes, depth: depth)
                 try element.each(5) { try read($0, depth: depth + 1) }
             }
             if depth == 0 && !found { throw Proto.invalid }

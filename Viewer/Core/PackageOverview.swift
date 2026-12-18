@@ -3,6 +3,8 @@ import CoreGraphics
 
 struct PackageOverview: Sendable {
     var icon: CGImage?
+    private(set) var sdks: SDKReport?
+    private(set) var ios: IOSConfiguration?
     var name: String?
     var identifier: String?
     var version: String?
@@ -14,20 +16,24 @@ struct PackageOverview: Sendable {
     var chainFingerprints = [String]()
     var usageDescriptions = [String: String]()
     var permissionNames = [String]()
-    var permissions: [String] {
-        usageDescriptions.keys.sorted().map { $0 + " · " + usageDescriptions[$0, default: ""] } + permissionNames
-    }
+    private(set) var components = [AndroidComponent]()
+    var launchers: [AndroidComponent] { components.filter(\.isLauncher) }
+    private(set) var permissionGroups = [PermissionGroup]()
+    var permissions: [String] { permissionGroups.flatMap(\.items) }
     var manifestNotice: String?
     private(set) var missingMainManifest = false
     var sources = [String]()
     let distribution: [SizeRow]
 
-    init(_ archive: Archive, summarizeDistribution: Bool = true, includeIcon: Bool = false) throws {
+    init(_ archive: Archive, summarizeDistribution: Bool = true, includeIcon: Bool = false, includeSDKs: Bool = false) throws {
         let rows = try SizeReport.build(.types, archive: archive).rows
         let rest = rows.dropFirst(5)
         distribution = summarizeDistribution && rest.count > 1 ? Array(rows.prefix(5)) + [
             SizeRow(id: "其他", bytes: rest.reduce(0) { $0 + $1.bytes }, count: rest.reduce(0) { $0 + $1.count })
         ] : rows
+        defer {
+            permissionGroups = PermissionGroup.groups(permissions: permissionNames, descriptions: usageDescriptions)
+        }
         let index = Index(archive, includeIcon: includeIcon)
         let files = index.files
         let android = [.apk, .aab, .jar, .aar].contains(archive.format)
@@ -38,7 +44,7 @@ struct PackageOverview: Sendable {
         } else if let path = manifests.first(where: { files[$0] != nil }), android || archive.format == .zip {
             readAndroid(path, index)
         } else if !android, let apple = index.application {
-            readApple(apple, index)
+            try readApple(apple, index, includeSDKs: includeSDKs)
             return
         } else if archive.format == .apk || archive.format == .ipa {
             missingMainManifest = true
@@ -62,6 +68,9 @@ struct PackageOverview: Sendable {
         }
         architectures = abis.sorted()
         if android { readSignatures(index) }
+        if includeSDKs, archive.format == .apk || archive.format == .aab {
+            sdks = try SDKReport.android(archive, components: components)
+        }
     }
 
     private struct Index {
@@ -92,11 +101,15 @@ struct PackageOverview: Sendable {
         }
     }
 
-    private mutating func readApple(_ apple: Resource, _ index: Index) {
+    private mutating func readApple(_ apple: Resource, _ index: Index, includeSDKs: Bool) throws {
         sources.append(apple.path)
         let prefix = String(apple.path.dropLast(apple.name.count))
         if let bytes = index.data(apple.path),
            let info = try? PropertyListSerialization.propertyList(from: bytes, format: nil) as? [String: Any] {
+            if prefix.hasPrefix("Payload/") && prefix.hasSuffix(".app/") { ios = IOSConfiguration(info: info) }
+            if includeSDKs, ios != nil {
+                sdks = try SDKReport.apple(index.archive, files: index.files, prefix: prefix, info: info)
+            }
             icon = index.icons?.apple(info, prefix: prefix)
             name = (info["CFBundleDisplayName"] ?? info["CFBundleName"]) as? String
             identifier = info["CFBundleIdentifier"] as? String
@@ -118,6 +131,7 @@ struct PackageOverview: Sendable {
                         signatures.append(SigningField("签名链证书", cert.name))
                         chainFingerprints.append(cert.sha256)
                     }
+                    ios?.signed = signature.capabilities
                     permissionNames += signature.entitlements.map { "代码签名 · " + $0 }
                 }
             }
@@ -133,6 +147,7 @@ struct PackageOverview: Sendable {
             guard let bytes = index.data(path, limit: SigningDocument.limit) else { continue }
             sources.append(path)
             if let profile = try? SigningDocument.parse(bytes, name: file).profile {
+                if file == "embedded.mobileprovision" { ios?.profile = profile.capabilities }
                 signatures += profile.fields.filter { ["开发者", "Team ID", "Profile 名称", "类型"].contains($0.label) }
                 if let end = profile.validity.end { signatures.append(SigningField("描述文件到期", end.formatted())) }
                 let keys = Set(profile.permissions.map { $0.label.replacingOccurrences(of: "Entitlements · ", with: "") })
@@ -161,9 +176,19 @@ struct PackageOverview: Sendable {
                 continue
             }
             declared.formUnion(module.permissions)
+            appendComponents(module, path: entry.path)
         }
         permissionNames = declared.sorted()
-        if incomplete && manifestNotice == nil { manifestNotice = "部分模块清单未能读取，权限列表可能不完整。" }
+        if incomplete && manifestNotice == nil { manifestNotice = "部分模块清单未能读取，权限和组件列表可能不完整。" }
+    }
+
+    private mutating func appendComponents(_ manifest: Manifest.Summary, path: String) {
+        let module = path.hasSuffix("/manifest/AndroidManifest.xml") ? path.split(separator: "/").first.map(String.init) : nil
+        for var component in manifest.components {
+            component.module = module
+            if component.package == nil { component.package = identifier }
+            components.append(component)
+        }
     }
 
     private mutating func readAndroid(_ path: String, _ index: Index) {
@@ -175,6 +200,7 @@ struct PackageOverview: Sendable {
         }
         let fields = manifest.fields
         identifier = fields["package"]
+        appendComponents(manifest, path: path)
         minimumSDK = fields["minSdkVersion"]
         targetSDK = fields["targetSdkVersion"]
         permissionNames = manifest.permissions.sorted()

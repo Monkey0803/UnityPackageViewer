@@ -1,0 +1,28 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.example.demo" android:versionCode="1">
+    <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="35"/>
+    <queries><provider android:authorities="other.app.data"/></queries>
+    <application android:label="Demo" android:hasCode="false">
+        <activity android:name=".Home" android:exported="true">
+            <intent-filter>
+                <category android:name="android.intent.category.LAUNCHER"/>
+                <action android:name="android.intent.action.MAIN"/>
+            </intent-filter>
+        </activity>
+        <activity android:name="Details" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.MAIN"/></intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <activity-alias android:name=".Shortcut" android:targetActivity=".Home" android:exported="true" android:enabled="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <service android:name="other.lib.Sync"/>
+        <receiver android:name=".Notify"/>
+        <provider android:name=".Data" android:authorities="org.example.demo.data"/>
+    </application>
+</manifest>
