@@ -1,6 +1,6 @@
 import Foundation
 
-enum ChangeKind: String, CaseIterable, Sendable {
+enum ChangeKind: String, CaseIterable, Sendable, Encodable {
     case added = "新增", modified = "修改", removed = "删除", unchanged = "未变化"
 }
 

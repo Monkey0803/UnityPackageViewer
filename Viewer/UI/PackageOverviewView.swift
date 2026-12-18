@@ -21,8 +21,15 @@ struct PackageOverviewView: View {
                     if info.identifier != nil || !info.architectures.isEmpty || !info.sources.isEmpty {
                         Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
                             field("包名", info.identifier ?? "未识别")
-                            field("架构", info.architectures.isEmpty ? "未识别" : info.architectures.joined(separator: "、"))
+                            if let sdk = info.minimumSDK { field("最低 SDK", sdk) }
+                            if let sdk = info.targetSDK { field("目标 SDK", sdk) }
+                            if let os = info.minimumOS { field("最低系统", os) }
+                            let fallback = archive.format == .aab ? "未发现原生库" : "未识别"
+                            field("架构", info.architectures.isEmpty ? fallback : info.architectures.joined(separator: "、"))
                         }
+                    }
+                    if let notice = info.manifestNotice {
+                        Label(notice, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
                     }
                     HStack(spacing: 0) {
                         metric("文件数量", archive.fileCount.formatted())
@@ -49,16 +56,17 @@ struct PackageOverviewView: View {
                         }
                     }
                     Divider()
+                    let permissions = info.permissions
                     LazyVStack(alignment: .leading, spacing: 8) {
                         Label("权限与用途说明", systemImage: "hand.raised").font(.headline)
-                        if info.permissions.isEmpty {
+                        if permissions.isEmpty {
                             Text("未读取到权限声明").foregroundStyle(.secondary)
                         }
-                        ForEach(0..<(expanded ? info.permissions.count : min(4, info.permissions.count)), id: \.self) { i in
-                            Text(info.permissions[i]).font(.callout)
+                        ForEach(0..<(expanded ? permissions.count : min(4, permissions.count)), id: \.self) { i in
+                            Text(permissions[i]).font(.callout)
                         }
-                        if info.permissions.count > 4 {
-                            Button(expanded ? "收起" : "查看全部 \(info.permissions.count) 项") {
+                        if permissions.count > 4 {
+                            Button(expanded ? "收起" : "查看全部 \(permissions.count) 项") {
                                 expanded.toggle()
                             }.buttonStyle(.link)
                         }

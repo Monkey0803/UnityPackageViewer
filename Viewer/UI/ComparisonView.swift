@@ -70,7 +70,7 @@ extension Session {
     }
 }
 
-private extension ChangeKind {
+extension ChangeKind {
     var color: Color {
         switch self {
         case .added: .green
@@ -114,6 +114,7 @@ struct ComparisonView: View {
     @ObservedObject var session: Session
     @ObservedObject var level: ComparisonLevel
     @FocusState private var searching: Bool
+    @State private var showingInfo = false
     private var comparison: PackageComparison { level.comparison }
 
     private func actions(for selected: FileChange?) -> BrowserActions {
@@ -145,6 +146,10 @@ struct ComparisonView: View {
                         .buttonStyle(.borderless).help("交换新旧版本").accessibilityLabel("交换新旧版本")
                 } else { Image(systemName: "arrow.right") }
                 version("新版", comparison.new)
+                Button("包信息对比") { showingInfo = true }
+                    .sheet(isPresented: $showingInfo) {
+                        PackageInfoDifferenceView(comparison: comparison, reveal: level.reveal)
+                    }
                 Button("结束对比") { session.comparisons.removeAll() }
             }.padding(.horizontal, 16).padding(.vertical, 12)
             Divider()

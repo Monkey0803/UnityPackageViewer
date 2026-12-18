@@ -29,6 +29,26 @@ extension Session {
         return selection
     }
 
+    func exportReport(_ format: ReportFormat) {
+        guard let current = comparison?.new ?? archive, busy == nil else { return }
+        let pair = comparison
+        let panel = NSSavePanel()
+        panel.title = "导出分析报告"
+        panel.prompt = "导出"
+        panel.canCreateDirectories = true
+        panel.allowedContentTypes = [UTType(filenameExtension: format.suffix) ?? .plainText]
+        let stem = (current.displayName as NSString).deletingPathExtension
+        let kind = pair == nil ? "分析报告" : "双包对比报告"
+        panel.nameFieldStringValue = "\(stem)-\(kind).\(format.suffix)"
+        panel.message = pair == nil ? "包含当前层包信息、体积分布、签名信息及权限。" :
+            "包含两侧包信息和当前层全部变更路径，不受筛选影响。"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        runExport(title: "正在生成分析报告…", destination: url) {
+            try AnalysisReport.export(format, archive: current, comparison: pair, to: url)
+            return 1
+        }
+    }
+
     func export(_ path: String?) {
         guard let a = comparison?.new ?? archive, busy == nil else { return }
         let changes = comparison?.exports
@@ -53,11 +73,15 @@ extension Session {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let include = meta.state == .on
         let conflict = Conflict.allCases[policy.indexOfSelectedItem]
-        busy = "正在导出…"
-        let work = Task.detached(priority: .userInitiated) {
+        runExport(title: "正在导出…", destination: url) {
             try a.export(changes ?? a.selection(path), to: url, metadata: include, conflict: conflict,
                          protectedSource: protectedSource)
         }
+    }
+
+    private func runExport(title: String, destination url: URL, action: @escaping @Sendable () throws -> Int) {
+        busy = title
+        let work = Task.detached(priority: .userInitiated, operation: action)
         operation = Task {
             defer { busy = nil; operation = nil }
             do {
@@ -151,6 +175,17 @@ struct Browser: View {
                     }.help("分析当前层包体积")
                 }
             }
+            ToolbarItem {
+                if session.comparison != nil || session.archive != nil {
+                    Menu {
+                        ForEach(ReportFormat.allCases, id: \.self) { format in
+                            Button("\(format.rawValue) (.\(format.suffix))…") { session.exportReport(format) }
+                        }
+                    } label: {
+                        Label("导出分析报告", systemImage: "doc.badge.arrow.up")
+                    }.help("导出分析报告 · HTML、Markdown、JSON")
+                }
+            }
             ToolbarItem(placement: .navigation) {
                 Button(action: open) { Label("打开", systemImage: "folder").shortcutHint(.open) }.help("打开文件")
             }
@@ -197,7 +232,11 @@ struct Browser: View {
         .alert("操作失败",isPresented: present($session.error)) { Button("好") {} }
             message: { Text(session.error ?? "") }
         .alert("已导出 \(session.count) 个文件",isPresented: present($session.result)) {
-            Button("在 Finder 中显示") { if let url = session.result { NSWorkspace.shared.open(url) } }
+            Button("在 Finder 中显示") {
+                guard let url = session.result else { return }
+                if url.hasDirectoryPath { NSWorkspace.shared.open(url) }
+                else { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+            }
             Button("完成", role: .cancel) {}
         }
     }

@@ -4,28 +4,43 @@ struct PackageOverview: Sendable {
     var name: String?
     var identifier: String?
     var version: String?
+    var minimumSDK: String?
+    var targetSDK: String?
+    var minimumOS: String?
     var architectures = [String]()
     var signatures = [SigningField]()
-    var permissions = [String]()
+    var chainFingerprints = [String]()
+    var usageDescriptions = [String: String]()
+    var permissionNames = [String]()
+    var permissions: [String] {
+        usageDescriptions.keys.sorted().map { $0 + " · " + usageDescriptions[$0, default: ""] } + permissionNames
+    }
+    var manifestNotice: String?
+    private(set) var missingMainManifest = false
     var sources = [String]()
     let distribution: [SizeRow]
 
-    init(_ archive: Archive) throws {
+    init(_ archive: Archive, summarizeDistribution: Bool = true) throws {
         let rows = try SizeReport.build(.types, archive: archive).rows
         let rest = rows.dropFirst(5)
-        distribution = rest.count > 1 ? Array(rows.prefix(5)) + [
+        distribution = summarizeDistribution && rest.count > 1 ? Array(rows.prefix(5)) + [
             SizeRow(id: "其他", bytes: rest.reduce(0) { $0 + $1.bytes }, count: rest.reduce(0) { $0 + $1.count })
         ] : rows
         let index = Index(archive)
         let files = index.files
         let android = [.apk, .aab, .jar, .aar].contains(archive.format)
-        let manifests = ["AndroidManifest.xml", "base/manifest/AndroidManifest.xml"]
+        let manifests = ["AndroidManifest.xml", Self.baseManifest]
         let packages = ["package/package.json", "package.json", "PackageInfo", "Distribution"]
-        if let path = manifests.first(where: { files[$0] != nil }), android || archive.format == .zip {
+        if archive.format == .aab {
+            try readBundle(index)
+        } else if let path = manifests.first(where: { files[$0] != nil }), android || archive.format == .zip {
             readAndroid(path, index)
         } else if !android, let apple = index.application {
             readApple(apple, index)
             return
+        } else if archive.format == .apk || archive.format == .ipa {
+            missingMainManifest = true
+            manifestNotice = "未找到主清单，应用信息和权限可能不完整。"
         } else if let path = packages.first(where: { files[$0] != nil }) {
             sources.append(path)
             if path.hasSuffix(".json"), let bytes = index.data(path),
@@ -40,6 +55,7 @@ struct PackageOverview: Sendable {
         for path in files.keys where path.hasSuffix(".so") {
             let parts = path.split(separator: "/")
             guard parts.count >= 3, ["lib", "jni", "Android"].contains(parts[parts.count - 3]) else { continue }
+            if archive.format == .aab && (parts.count != 4 || parts[1] != "lib") { continue }
             abis.insert(String(parts[parts.count - 2]))
         }
         architectures = abis.sorted()
@@ -79,10 +95,9 @@ struct PackageOverview: Sendable {
             name = (info["CFBundleDisplayName"] ?? info["CFBundleName"]) as? String
             identifier = info["CFBundleIdentifier"] as? String
             version = Self.version(info["CFBundleShortVersionString"] as? String, info["CFBundleVersion"] as? String)
-            permissions = info.keys.sorted().compactMap { key in
-                guard key.hasPrefix("NS"), key.hasSuffix("UsageDescription"),
-                      let value = info[key] as? String else { return nil }
-                return key + " · " + value
+            minimumOS = (info["MinimumOSVersion"] ?? info["LSMinimumSystemVersion"]) as? String
+            for key in info.keys where key.hasPrefix("NS") && key.hasSuffix("UsageDescription") {
+                usageDescriptions[key] = info[key] as? String
             }
             if let executable = info["CFBundleExecutable"] as? String,
                let path = [prefix + executable, prefix + "MacOS/" + executable].first(where: { index.files[$0] != nil }),
@@ -95,10 +110,14 @@ struct PackageOverview: Sendable {
                     signatures.append(SigningField(label, "内嵌代码签名"))
                     for cert in signature.certificates.prefix(4) {
                         signatures.append(SigningField("签名链证书", cert.name))
+                        chainFingerprints.append(cert.sha256)
                     }
-                    permissions += signature.entitlements.map { "代码签名 · " + $0 }
+                    permissionNames += signature.entitlements.map { "代码签名 · " + $0 }
                 }
             }
+        } else {
+            missingMainManifest = true
+            manifestNotice = "未能读取 Info.plist，应用信息和权限可能不完整。"
         }
         if index.files[prefix + "_CodeSignature/CodeResources"] != nil {
             signatures.append(SigningField("资源签名", "CodeResources"))
@@ -111,26 +130,61 @@ struct PackageOverview: Sendable {
                 signatures += profile.fields.filter { ["开发者", "Team ID", "Profile 名称", "类型"].contains($0.label) }
                 if let end = profile.validity.end { signatures.append(SigningField("描述文件到期", end.formatted())) }
                 let keys = Set(profile.permissions.map { $0.label.replacingOccurrences(of: "Entitlements · ", with: "") })
-                permissions += keys.sorted().map { "描述文件 · " + $0 }
+                permissionNames += keys.sorted().map { "描述文件 · " + $0 }
             } else { signatures.append(SigningField("描述文件", "未能解析")) }
         }
     }
 
-    private mutating func readAndroid(_ path: String, _ index: Index) {
-        sources.append(path)
-        if let bytes = index.data(path), let manifest = try? Manifest(data: bytes).summary() {
-            let fields = manifest.fields
-            identifier = fields["package"]
-            version = Self.version(fields["versionName"], fields["versionCode"])
-            if let label = fields["label"] {
-                if label.hasPrefix("@0x"), let id = Int(label.dropFirst(3), radix: 16),
-                   let table = index.data("resources.arsc", limit: 64 << 20) {
-                    name = try? Manifest(data: table).resourceString(id)
-                } else if !label.hasPrefix("@") { name = label }
+    private static let baseManifest = "base/manifest/AndroidManifest.xml"
+
+    private mutating func readBundle(_ index: Index) throws {
+        let main = index.files[Self.baseManifest] != nil ? Self.baseManifest : "AndroidManifest.xml"
+        readAndroid(main, index)
+        var declared = Set(permissionNames)
+        var budget = 32 << 20
+        var incomplete = false
+        for entry in index.archive.entries where entry.path != main &&
+            entry.path.hasSuffix("/manifest/AndroidManifest.xml") && entry.path.split(separator: "/").count == 3 {
+            try Task.checkCancellation()
+            guard let slice = entry.asset else { continue }
+            guard slice.size <= budget, sources.count < 128 else { incomplete = true; break }
+            budget -= slice.size
+            sources.append(entry.path)
+            guard let bytes = index.data(entry.path), let module = try? Manifest(data: bytes).summary() else {
+                incomplete = true
+                continue
             }
-            permissions = Set((manifest.groups["uses-permission"] ?? []) +
-                              (manifest.groups["uses-permission-sdk-23"] ?? [])).sorted()
+            declared.formUnion(module.permissions)
         }
+        permissionNames = declared.sorted()
+        if incomplete && manifestNotice == nil { manifestNotice = "部分模块清单未能读取，权限列表可能不完整。" }
+    }
+
+    private mutating func readAndroid(_ path: String, _ index: Index) {
+        if index.files[path] != nil { sources.append(path) }
+        guard let bytes = index.data(path), let manifest = try? Manifest(data: bytes).summary() else {
+            missingMainManifest = true
+            manifestNotice = "未能读取主清单，应用信息和权限可能不完整。"
+            return
+        }
+        let fields = manifest.fields
+        identifier = fields["package"]
+        minimumSDK = fields["minSdkVersion"]
+        targetSDK = fields["targetSdkVersion"]
+        permissionNames = manifest.permissions.sorted()
+        let bundle = path == Self.baseManifest || index.archive.format == .aab
+        let tablePath = bundle ? "base/resources.pb" : "resources.arsc"
+        let table = [fields["label"], fields["versionName"]].contains { $0?.hasPrefix("@") == true }
+            ? index.data(tablePath, limit: 64 << 20).map { Manifest(data: $0) } : nil
+        func resolve(_ raw: String?) -> String? {
+            guard let raw, !raw.isEmpty else { return nil }
+            guard raw.hasPrefix("@") else { return raw }
+            if bundle { return try? table?.bundleString(raw) }
+            guard raw.hasPrefix("@0x"), let id = Int(raw.dropFirst(3), radix: 16) else { return nil }
+            return try? table?.resourceString(id)
+        }
+        name = resolve(fields["label"])
+        version = Self.version(resolve(fields["versionName"]), fields["versionCode"])
     }
 
     private mutating func readSignatures(_ index: Index) {

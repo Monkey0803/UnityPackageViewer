@@ -1,10 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-func sizeText(_ bytes: Int) -> String {
-    ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
-}
-
 struct Inspector: View {
     let archive: Archive
     let item: Resource

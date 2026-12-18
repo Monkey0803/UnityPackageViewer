@@ -52,6 +52,11 @@ struct Manifest {
         var fields = [String: String]()
         var groups = [String: [String]]()
 
+        var permissions: Set<String> {
+            Set((groups["uses-permission"] ?? []) + (groups["uses-permission-sdk-23"] ?? []) +
+                (groups["uses-permission-sdk-m"] ?? []))
+        }
+
         mutating func add(_ name: String, _ attributes: [String: String]) {
             switch name {
             case "manifest", "uses-sdk":
@@ -66,12 +71,13 @@ struct Manifest {
     }
 
     private static let fields = ["package", "versionName", "versionCode", "minSdkVersion", "targetSdkVersion"]
-    private static let keys = ["uses-permission", "uses-permission-sdk-23", "activity", "activity-alias",
+    private static let keys = ["uses-permission", "uses-permission-sdk-23", "uses-permission-sdk-m", "activity", "activity-alias",
                                "service", "receiver", "provider"]
 
     func analyze() throws -> [AnalysisNode] {
         let result = try summary()
         var info = Self.fields.compactMap { key in result.fields[key].map { AnalysisNode("\(key) · \($0)") } }
+        if let label = result.fields["label"] { info.append(AnalysisNode("label · " + label)) }
         for key in Self.keys {
             if let items = result.groups[key] {
                 info.append(AnalysisNode("\(key) (\(items.count))", items.map { AnalysisNode($0) }))
@@ -82,6 +88,10 @@ struct Manifest {
 
     func summary() throws -> Summary {
         if data.first != 3 {
+            // XmlNode field 1 starts with 0x0a, which is also an XML line break.
+            let first = data.first { ![9, 10, 13, 32].contains($0) }
+            if first != 60 && !data.starts(with: [0xef, 0xbb, 0xbf]) { return try bundleSummary() }
+            if data.starts(with: [0x0a, 0x3c]), let result = try? bundleSummary() { return result }
             guard !data.contains(0), String(data: data, encoding: .utf8) != nil,
                   data.range(of: Data("<!DOCTYPE".utf8)) == nil else { throw invalid }
             let parser = XMLParser(data: data)

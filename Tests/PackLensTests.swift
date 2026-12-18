@@ -813,6 +813,10 @@ extension PackLensTests {
         XCTAssertEqual(file.kind, .modified)
         XCTAssertFalse(file.assetChanged)
         XCTAssertTrue(file.metaChanged)
+        let change = try XCTUnwrap(AnalysisReport(comparison: comparison).comparison?.files.first)
+        XCTAssertTrue(change.metaChanged)
+        XCTAssertFalse(change.assetChanged)
+        XCTAssertEqual(change.deltaBytes, 0)
         XCTAssertTrue(try comparison.difference(file, metadata: true).contains("guid: new"))
         let archive = try Archive(package("test.zip", files: ["package.unitypackage": Data([1])]))
         let original = try Data(contentsOf: old.source)
@@ -1813,5 +1817,299 @@ extension PackLensTests {
         broken[8..<16] = Data(repeating: 255, count: 8)
         try broken.write(to: url)
         XCTAssertTrue(try APKSignature.read(url).isEmpty)
+    }
+}
+
+extension PackLensTests {
+    // Compiled by AAPT2 and extracted from a bundletool-generated test bundle.
+    private func bundleFixture(_ name: String) throws -> Data {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/Bundle\(name).pb")
+        return try Data(contentsOf: url)
+    }
+
+    func testBundleOverviewAndAnalysis() throws {
+        let path = "base/manifest/AndroidManifest.xml"
+        let manifest = try bundleFixture("Manifest")
+        let resources = try bundleFixture("Resources")
+        _ = try makeCertificate()
+        let signed = try signedProfile(Data("Signature-Version: 1.0\r\n".utf8), name: "TEST.RSA")
+        let archive = try Archive(package("sample.aab", files: [
+            path: manifest, "base/resources.pb": resources,
+            "base/lib/arm64-v8a/libdemo.so": Data(), "feature/lib/x86_64/libdemo.so": Data(),
+            "feature/assets/lib/other/ignored.so": Data(), "META-INF/TEST.RSA": try Data(contentsOf: signed)
+        ]))
+        let info = try PackageOverview(archive)
+        XCTAssertNil(info.manifestNotice)
+        XCTAssertEqual(info.name, "包镜示例")
+        XCTAssertEqual(info.version, "1.2 (42)")
+        XCTAssertEqual(info.identifier, "org.example.packlens")
+        XCTAssertEqual(info.permissions, ["android.permission.CAMERA", "android.permission.INTERNET"])
+        XCTAssertEqual(info.architectures, ["arm64-v8a", "x86_64"])
+        XCTAssertEqual(info.sources.first, path)
+        XCTAssertTrue(info.signatures.contains { $0.label == "证书" && $0.value == "demo" })
+        XCTAssertTrue(info.signatures.contains { $0.label == "SHA-256" })
+        let item = try XCTUnwrap(archive.entries.first { $0.path == path })
+        let labels = binaryLabels(archive.analysis(for: item))
+        for value in ["package · org.example.packlens", "minSdkVersion · 23", "targetSdkVersion · 35",
+                      "versionCode · 42", "android.permission.CAMERA", ".Main"] {
+            XCTAssertTrue(labels.contains(value), value)
+        }
+        let table = Manifest(data: resources)
+        XCTAssertEqual(try table.bundleString("@string/app_name"), info.name)
+        XCTAssertEqual(try table.bundleString("@0x7F010000"), info.name)
+        XCTAssertNil(try table.bundleString("@0x7F010001"))
+    }
+
+    func testBundleModulesAndFallbacks() throws {
+        let base = try bundleFixture("Manifest")
+        var feature = base
+        let range = try XCTUnwrap(feature.range(of: Data("CAMERA".utf8)))
+        feature.replaceSubrange(range, with: "RECORD".utf8)
+        let archive = try Archive(package("modules.aab", files: [
+            "base/manifest/AndroidManifest.xml": base, "feature/manifest/AndroidManifest.xml": feature,
+            "AndroidManifest.xml": Data(), "base/resources.pb": Data([0x12, 0xff]),
+            "broken/manifest/AndroidManifest.xml": Data([0x0a, 0x02])
+        ]))
+        let info = try PackageOverview(archive)
+        XCTAssertNotNil(info.manifestNotice)
+        XCTAssertEqual(info.identifier, "org.example.packlens")
+        XCTAssertEqual(info.version, "1.2 (42)")
+        XCTAssertNil(info.name)
+        XCTAssertTrue(info.signatures.isEmpty)
+        XCTAssertEqual(info.permissions, ["android.permission.CAMERA", "android.permission.INTERNET", "android.permission.RECORD"])
+        XCTAssertTrue(info.sources.contains("feature/manifest/AndroidManifest.xml"))
+        let invalid = try PackageOverview(Archive(package("bad.aab", files: [
+            "base/manifest/AndroidManifest.xml": Data([0x0a, 0xff]),
+            "base/lib/arm64-v8a/libdemo.so": Data()
+        ])))
+        XCTAssertNotNil(invalid.manifestNotice)
+        XCTAssertEqual(invalid.architectures, ["arm64-v8a"])
+        XCTAssertNil(invalid.identifier)
+    }
+
+    func testBundleCompiledAttributesAndBounds() throws {
+        func field(_ key: UInt8, _ bytes: Data) -> Data {
+            Data([key << 3 | 2, UInt8(bytes.count)]) + bytes
+        }
+        let version = field(2, Data("versionCode".utf8)) + field(6, field(7, Data([48, 42])))
+        let label = field(2, Data("label".utf8)) + field(6, field(2, field(1, Data("Demo".utf8))))
+        let app = field(1, field(3, Data("application".utf8)) + field(4, label))
+        let root = field(3, Data("manifest".utf8)) + field(4, version) + field(5, app)
+        let result = try Manifest(data: field(1, root) + Data([0x78, 1])).summary()
+        XCTAssertEqual(result.fields["versionCode"], "42")
+        XCTAssertEqual(result.fields["label"], "Demo")
+        let xml = Data("\n<manifest package=\"org.plain\"/>".utf8)
+        XCTAssertEqual(try Manifest(data: xml).summary().fields["package"], "org.plain")
+        // A 60-byte XmlElement has the same first two bytes as a newline followed by '<'.
+        let short = field(3, Data("manifest".utf8)) + field(1, Data(count: 48))
+        XCTAssertNoThrow(try Manifest(data: field(1, short)).summary())
+        for bytes in [Data(), Data([0x0a, 0]), Data(repeating: 0xff, count: 12),
+                      Data([0x0a, 0xff, 0x7f]), field(1, root).dropLast(), field(1, root) + Data([0x15])] {
+            XCTAssertThrowsError(try Manifest(data: bytes).summary())
+        }
+    }
+}
+
+extension PackLensTests {
+    private func infoComparison() throws -> PackageComparison {
+        let xml = """
+        <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="org.example.packlens" android:versionName="1.1" android:versionCode="39">
+          <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="34"/>
+          <uses-permission android:name="android.permission.INTERNET"/>
+          <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+          <application android:label="包镜示例"/>
+        </manifest>
+        """
+        let old = try Archive(package("PackLens-1.1.apk", files: [
+            "AndroidManifest.xml": Data(xml.utf8), "lib/arm64-v8a/demo.so": Data(),
+            "lib/armeabi-v7a/demo.so": Data()
+        ]))
+        let new = try Archive(package("PackLens-1.2.aab", files: [
+            "base/manifest/AndroidManifest.xml": bundleFixture("Manifest"),
+            "base/resources.pb": bundleFixture("Resources"), "base/lib/arm64-v8a/demo.so": Data(),
+            "feature/lib/x86_64/demo.so": Data()
+        ]))
+        return try PackageComparison(old: old, new: new)
+    }
+
+    @MainActor
+    func testPackageInfoDifferenceAndNavigation() throws {
+        let pair = try infoComparison()
+        let report = try PackageInfoDifference(pair)
+        let rows = report.sections.flatMap(\.rows)
+        XCTAssertEqual(report.count, 7)
+        XCTAssertTrue(report.notices.isEmpty)
+        XCTAssertEqual(rows.first { $0.label == "版本" }?.new, "1.2 (42)")
+        XCTAssertEqual(rows.first { $0.label == "目标 SDK" }?.old, "34")
+        XCTAssertEqual(rows.first { $0.label == "包名" }?.kind, .unchanged)
+        XCTAssertEqual(rows.first { $0.label == "arm64-v8a" }?.kind, .unchanged)
+        XCTAssertEqual(rows.first { $0.label == "armeabi-v7a" }?.kind, .removed)
+        XCTAssertEqual(rows.first { $0.label == "x86_64" }?.kind, .added)
+        XCTAssertEqual(rows.first { $0.label == "android.permission.CAMERA" }?.kind, .added)
+        XCTAssertEqual(rows.first { $0.label == "android.permission.RECORD_AUDIO" }?.kind, .removed)
+        let reverse = try PackageInfoDifference(PackageComparison(old: pair.new, new: pair.old))
+        XCTAssertEqual(reverse.sections.flatMap(\.rows).first { $0.label == "android.permission.CAMERA" }?.kind, .removed)
+        XCTAssertEqual(try PackageInfoDifference(PackageComparison(old: pair.old, new: pair.old)).count, 0)
+        let level = ComparisonLevel(pair)
+        level.query = "demo"
+        level.filter = .removed
+        let path = try XCTUnwrap(report.sources.first { $0.hasPrefix("base/") })
+        level.reveal(path)
+        XCTAssertEqual(level.selection, path)
+        XCTAssertEqual(level.query, "")
+        XCTAssertNil(level.filter)
+    }
+
+    func testPackageInfoIncompletePermissionsAndSigning() throws {
+        let pair = try infoComparison()
+        _ = try makeCertificate()
+        let signed = try signedProfile(Data("Signature-Version: 1.0\r\n".utf8), name: "DEMO.RSA")
+        let broken = try Archive(package("broken.aab", files: [
+            "base/manifest/AndroidManifest.xml": Data([0x0a, 0xff]), "META-INF/DEMO.RSA": Data(contentsOf: signed)
+        ]))
+        let report = try PackageInfoDifference(PackageComparison(old: pair.new, new: broken))
+        XCTAssertFalse(report.notices.isEmpty)
+        XCTAssertFalse(report.sections.contains { $0.title == "权限与授权项" })
+        XCTAssertFalse(report.sections.contains { $0.title == "应用信息" })
+        XCTAssertTrue(report.sections.flatMap(\.changes).contains { $0.label == "SHA-256" && $0.kind == .added })
+    }
+
+    func testPackageInfoAppleUsageChange() throws {
+        func app(_ version: String, _ description: String) throws -> Archive {
+            let bytes = try PropertyListSerialization.data(fromPropertyList: [
+                "CFBundleIdentifier": "org.example.demo", "MinimumOSVersion": version,
+                "NSCameraUsageDescription": description
+            ], format: .binary, options: 0)
+            return try Archive(package("Demo-\(version).ipa", files: ["Payload/Demo.app/Info.plist": bytes]))
+        }
+        let pair = try PackageComparison(old: app("15.0", "扫码"), new: app("16.0", "扫码登录"))
+        let report = try PackageInfoDifference(pair)
+        XCTAssertEqual(report.count, 2)
+        let row = try XCTUnwrap(report.sections.flatMap(\.changes).first { $0.label == "NSCameraUsageDescription" })
+        XCTAssertEqual(row.kind, .modified)
+        XCTAssertEqual(row.old, "扫码")
+        XCTAssertEqual(row.new, "扫码登录")
+    }
+}
+
+extension PackLensTests {
+    func testAnalysisReportSinglePackage() throws {
+        var files = ["base/manifest/AndroidManifest.xml": try bundleFixture("Manifest"),
+                     "base/resources.pb": try bundleFixture("Resources"),
+                     "base/lib/arm64-v8a/demo.so": Data("PRIVATE-BODY".utf8)]
+        for index in 1...9 { files["assets/file.t\(index)"] = Data(repeating: 9, count: index) }
+        let archive = try Archive(package("example.aab", files: files))
+        let report = try AnalysisReport(archive: archive)
+        XCTAssertNil(report.comparison)
+        let item = try XCTUnwrap(report.packages.first)
+        XCTAssertEqual(item.name, "包镜示例")
+        XCTAssertEqual(item.distribution.count, 12)
+        XCTAssertEqual(item.distribution.reduce(0) { $0 + $1.count }, archive.fileCount)
+        XCTAssertEqual(item.distribution.reduce(0) { $0 + $1.bytes }, archive.fileSize)
+        XCTAssertEqual(item.distribution.reduce(0) { $0 + $1.percent }, 100, accuracy: 0.0001)
+        for format in ReportFormat.allCases {
+            let url = temp.appendingPathComponent("报告." + format.suffix)
+            try AnalysisReport.export(format, archive: archive, comparison: nil, to: url)
+            let text = try String(contentsOf: url, encoding: .utf8)
+            XCTAssertTrue(text.contains("包镜示例"))
+            XCTAssertTrue(text.contains("android.permission.CAMERA"))
+            XCTAssertTrue(text.contains(".t9"))
+            XCTAssertFalse(text.contains(temp.path))
+            XCTAssertFalse(text.contains("PRIVATE-BODY"))
+        }
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: report.data(.json)) as? [String: Any])
+        XCTAssertEqual(root["schemaVersion"] as? Int, 1)
+        XCTAssertNil(root["comparison"])
+        let json = try XCTUnwrap((root["packages"] as? [[String: Any]])?.first)
+        XCTAssertEqual(json["identifier"] as? String, "org.example.packlens")
+        XCTAssertEqual(json["expandedBytes"] as? Int, archive.fileSize)
+        XCTAssertEqual(json["architectures"] as? [String], ["arm64-v8a"])
+    }
+
+    func testAnalysisReportComparison() throws {
+        let pair = try infoComparison()
+        let report = try AnalysisReport(comparison: pair)
+        let changes = try XCTUnwrap(report.comparison)
+        XCTAssertEqual(report.packages.map(\.role), ["old", "new"])
+        XCTAssertEqual(changes.fields.count, 7)
+        XCTAssertEqual(changes.files.count, pair.files.filter { $0.kind != .unchanged }.count)
+        XCTAssertEqual(changes.files.reduce(0) { $0 + $1.deltaBytes }, changes.expandedDeltaBytes)
+        XCTAssertEqual(changes.packageDeltaBytes, pair.new.packageSize - pair.old.packageSize)
+        XCTAssertEqual(changes.distributionChanges.reduce(0) { $0 + $1.deltaBytes }, changes.expandedDeltaBytes)
+        XCTAssertEqual(changes.distributionChanges.reduce(0) { $0 + $1.deltaCount }, pair.new.fileCount - pair.old.fileCount)
+        XCTAssertEqual(changes.distributionChanges.first?.type, ".xml")
+        XCTAssertTrue(changes.fields.contains { $0.field == "android.permission.RECORD_AUDIO" && $0.kind == .removed })
+        for format in ReportFormat.allCases {
+            let data = try report.data(format)
+            let text = String(decoding: data, as: UTF8.self)
+            XCTAssertTrue(text.contains("base/manifest/AndroidManifest.xml"))
+            XCTAssertTrue(text.contains("1.2 (42)"))
+            XCTAssertTrue(text.contains("1.1 (39)"))
+            if format == .json {
+                let root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+                let diff = try XCTUnwrap(root["comparison"] as? [String: Any])
+                XCTAssertEqual((diff["fields"] as? [[String: Any]])?.count, 7)
+                XCTAssertEqual((diff["files"] as? [[String: Any]])?.count, changes.files.count)
+            }
+        }
+        for url in [pair.old.source, pair.new.source] {
+            let original = try Data(contentsOf: url)
+            XCTAssertThrowsError(try AnalysisReport.export(.json, archive: pair.new, comparison: pair, to: url))
+            XCTAssertEqual(try Data(contentsOf: url), original)
+        }
+    }
+
+    func testAnalysisReportEscapingAndZeroSizes() throws {
+        let raw = "<script>alert(1)</script> | [click](file:///test)\n**next**"
+        let plist = try PropertyListSerialization.data(fromPropertyList: [
+            "CFBundleDisplayName": raw, "NSCameraUsageDescription": "查看 | 图片"
+        ], format: .binary, options: 0)
+        let archive = try Archive(package("demo.ipa", files: ["Payload/Demo.app/Info.plist": plist]))
+        let report = try AnalysisReport(archive: archive)
+        let html = String(decoding: try report.data(.html), as: UTF8.self)
+        XCTAssertTrue(html.contains("&lt;script&gt;"))
+        XCTAssertFalse(html.contains("<script>"))
+        XCTAssertTrue(html.contains("default-src 'none'"))
+        let markdown = String(decoding: try report.data(.markdown), as: UTF8.self)
+        XCTAssertTrue(markdown.contains("查看 &#124; 图片"))
+        XCTAssertFalse(markdown.contains("[click]("))
+        XCTAssertFalse(markdown.contains("\n**next**"))
+        let empty = try Archive(package("empty.zip", files: ["empty": Data()]))
+        let same = try AnalysisReport(comparison: PackageComparison(old: empty, new: empty))
+        XCTAssertEqual(same.packages.first?.distribution.first?.percent, 0)
+        XCTAssertEqual(same.comparison?.files.count, 0)
+        XCTAssertNoThrow(try same.data(.json))
+        XCTAssertTrue(String(decoding: try same.data(.markdown), as: UTF8.self).contains("没有文件变更"))
+    }
+
+    func testAnalysisReportEqualSizeReplacement() throws {
+        let old = try Archive(package("before.zip", files: ["a.txt": Data([1]), "stable": Data([0])]))
+        let new = try Archive(package("after.zip", files: [
+            "a.txt": Data([2]), "stable": Data([0]), "added.bin": Data()
+        ]))
+        let report = try AnalysisReport(comparison: PackageComparison(old: old, new: new))
+        let diff = try XCTUnwrap(report.comparison)
+        XCTAssertEqual(diff.files.count, 2)
+        XCTAssertEqual(diff.counts["未变化"], 1)
+        XCTAssertEqual(diff.files.first { $0.path == "a.txt" }?.kind, .modified)
+        XCTAssertEqual(diff.files.first { $0.path == "a.txt" }?.deltaBytes, 0)
+        XCTAssertEqual(diff.distributionChanges.first?.type, ".bin")
+        XCTAssertEqual(diff.distributionChanges.first?.deltaCount, 1)
+        XCTAssertEqual(diff.distributionChanges.first?.deltaBytes, 0)
+    }
+
+    func testAnalysisReportCancelledWrite() async throws {
+        let pair = try infoComparison()
+        let target = temp.appendingPathComponent("existing.html")
+        let original = Data("original".utf8)
+        try original.write(to: target)
+        let task = Task.detached {
+            withUnsafeCurrentTask { $0?.cancel() }
+            try AnalysisReport.export(.html, archive: pair.new, comparison: pair, to: target)
+        }
+        do { try await task.value; XCTFail("应取消报告导出") } catch is CancellationError {}
+        XCTAssertEqual(try Data(contentsOf: target), original)
     }
 }

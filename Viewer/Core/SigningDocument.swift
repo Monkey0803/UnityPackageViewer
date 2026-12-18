@@ -17,7 +17,7 @@ struct SigningValidity: Sendable {
     }
 }
 
-struct SigningField: Sendable {
+struct SigningField: Sendable, Encodable {
     let label: String
     let value: String
     init(_ label: String, _ value: String) { self.label = label; self.value = value }

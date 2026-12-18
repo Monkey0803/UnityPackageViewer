@@ -1,6 +1,10 @@
 import CryptoKit
 import Foundation
 
+func sizeText(_ bytes: Int) -> String {
+    ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+}
+
 struct SizeRow: Identifiable, Sendable {
     let id: String
     var bytes: Int
