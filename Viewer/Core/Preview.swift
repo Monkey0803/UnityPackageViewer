@@ -7,7 +7,20 @@ final class PropertyNode: Sendable {
     let value: String
     let children: [PropertyNode]?
 
+    private let source: ArraySlice<UInt8>?
+    var copyValue: String { source.map { String(decoding: $0, as: UTF8.self) } ?? value }
+
+    init(key: String, type: String, value: String? = nil, children: [PropertyNode]? = nil,
+         source: ArraySlice<UInt8>? = nil) {
+        self.key = key
+        self.type = type
+        self.children = children
+        self.value = value ?? Self.countText(children?.count ?? 0)
+        self.source = source
+    }
+
     init(_ key: String, _ object: Any) {
+        source = nil
         self.key = key
         if let dict = object as? [String: Any] {
             type = "Dictionary"
@@ -87,9 +100,9 @@ enum Preview: Sendable {
                         return .text(raw, formatted: DocumentPreview.jsonLines(raw, truncated: truncated),
                                      truncated: truncated)
                     }
-                    if !truncated, ["json","asmdef","asmref"].contains(ext),
-                       let json = try? JSONSerialization.jsonObject(with: data),
-                       let pretty = try? JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted,.sortedKeys,.withoutEscapingSlashes]) {
+                    if !truncated, DocumentPreview.jsonExtensions.contains(ext),
+                       let json = try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed),
+                       let pretty = try? JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted,.sortedKeys,.withoutEscapingSlashes,.fragmentsAllowed]) {
                         return .text(raw, formatted: String(decoding: pretty, as: UTF8.self), truncated: false)
                     }
                     return .text(raw, formatted: nil, truncated: truncated)

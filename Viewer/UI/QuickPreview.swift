@@ -36,7 +36,7 @@ struct QuickPreview: View {
                     HStack(spacing: 12) {
                         ProgressView().controlSize(.small)
                         Text(name).lineLimit(1).truncationMode(.middle)
-                        Button("取消") { session.operation?.cancel() }
+                        Button { session.operation?.cancel() } label: { Text("取消").shortcutHint(.cancel) }
                     }.padding(18).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
                         .padding(24).transition(.opacity)
                 }
@@ -74,10 +74,10 @@ struct QuickPreview: View {
             Text(session.loadingName ?? session.archive?.displayName ?? "PackLens")
                 .font(.headline).lineLimit(1).truncationMode(.middle)
             Spacer()
-            Button { menu?.choose() } label: { Label("打开…", systemImage: "folder") }
+            Button { menu?.choose() } label: { Label("打开…", systemImage: "folder").shortcutHint(.open) }
                 .disabled(session.busy != nil)
-            if session.archive != nil {
-                Button { menu?.reset() } label: { ActionIcon("xmark.circle") }
+            if session.source != nil {
+                Button { menu?.reset() } label: { ActionIcon("xmark.circle").shortcutHint(.closeFile) }
                     .help("关闭文件").accessibilityLabel("关闭文件").disabled(session.busy != nil)
             }
             Menu {
@@ -101,7 +101,8 @@ struct QuickPreview: View {
             Spacer()
             PackLensLogo(size: 88)
             Text("拖到菜单栏图标即可预览").font(.title3.weight(.medium))
-            Button("打开文件…") { menu?.choose() }.buttonStyle(.borderedProminent).controlSize(.large)
+            Button { menu?.choose() } label: { Text("打开文件…").shortcutHint(.open) }
+                .buttonStyle(.borderedProminent).controlSize(.large)
             Spacer()
             if !recent.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
@@ -120,28 +121,15 @@ struct QuickPreview: View {
     }
 
     private func browser(_ archive: Archive) -> some View {
-        VStack(spacing: 0) {
-            ArchiveTrail(session: session)
-            HStack(spacing: 0) {
-                VStack(spacing: 0) {
-                    TextField("搜索路径", text: $session.query)
-                        .textFieldStyle(.roundedBorder).padding(10)
-                    ResourceList(session: session, a: archive, allowsExport: false)
-                }.frame(width: 236)
-                Divider()
-                ResourceDetail(session: session, a: archive)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .opacity(entering ? 0 : 1)
-                    .animation(fade.delay(reduced ? 0 : 0.04), value: presented)
-            }
-            Divider()
-            HStack {
-                ArchiveSummary(archive: archive)
-                Spacer()
-                Button { menu?.presentWindow(session) } label: {
-                    Label("在主窗口打开", systemImage: "arrow.up.forward.app")
-                }
-            }.padding(.horizontal, 14).frame(height: 42)
-        }.disabled(session.busy != nil)
+        CompactArchiveBrowser(session: session, archive: archive, entering: entering,
+                              detailAnimation: fade.delay(reduced ? 0 : 0.04)) {
+            openInWindow
+        }
+    }
+
+    private var openInWindow: some View {
+        Button { menu?.presentWindow(session) } label: {
+            Label("在主窗口打开", systemImage: "arrow.up.forward.app").shortcutHint(.openInWindow)
+        }
     }
 }

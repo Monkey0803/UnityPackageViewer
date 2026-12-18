@@ -4,6 +4,7 @@ struct TextPane: NSViewRepresentable {
     let content: String
     var language = ""
     var numbered = true
+    var folding = false
 
     static func rules(_ language: String) -> [(String, NSColor)] {
         let strings = (#""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'"#, NSColor.systemRed)
@@ -44,7 +45,7 @@ struct TextPane: NSViewRepresentable {
     static func highlight(_ text: NSMutableAttributedString, language: String) {
         let range = NSRange(location: 0, length: min(131072, text.length))
         let source = text.string
-        if DocumentPreview.jsonLinesExtensions.contains(language) || ["json","asmdef","asmref"].contains(language) {
+        if DocumentPreview.jsonLinesExtensions.contains(language) || DocumentPreview.jsonExtensions.contains(language) {
             jsonTokens.enumerateMatches(in: source, range: range) { match, _, _ in
                 guard let match else { return }
                 let color: NSColor
@@ -72,7 +73,7 @@ struct TextPane: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSTextView.scrollableTextView()
+        let scroll = FoldingTextView.scrollableTextView()
         let view = scroll.documentView as! NSTextView
         view.isEditable = false
         view.isRichText = false
@@ -89,20 +90,25 @@ struct TextPane: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
-        guard let view = scroll.documentView as? NSTextView, view.string != content else { return }
+        (scroll.documentView as? FoldingTextView)?.configure(self)
+    }
+
+    static func styled(_ content: String, language: String, numbered: Bool) -> NSAttributedString {
         let font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
         let text = NSMutableAttributedString(string: content, attributes: [.font: font, .foregroundColor: NSColor.textColor])
-        if numbered {
+        if language == "diff" {
+            let lines = try! NSRegularExpression(pattern: #"(?m)^[+-].*$"#)
+            let range = NSRange(location: 0, length: min(131072, text.length))
+            let source = content as NSString
+            lines.enumerateMatches(in: content, range: range) { match, _, _ in
+                guard let r = match?.range else { return }
+                let color: NSColor = source.character(at: r.location) == 43 ? .systemGreen : .systemRed
+                text.addAttribute(.backgroundColor, value: color.withAlphaComponent(0.16), range: r)
+            }
+        } else if numbered {
             Self.highlight(text, language: language)
-            let ruler = scroll.verticalRulerView as? LineRuler ?? LineRuler(scroll: scroll, text: view)
-            ruler.update(content)
-            if scroll.verticalRulerView !== ruler { scroll.verticalRulerView = ruler }
-            scroll.hasVerticalRuler = true
         }
-        scroll.rulersVisible = numbered
-        view.textStorage?.setAttributedString(text)
-        view.setSelectedRange(NSRange(location: 0, length: 0))
-        view.scrollToBeginningOfDocument(nil)
+        return text
     }
 }
 
@@ -110,6 +116,9 @@ final class LineRuler: NSRulerView {
     private let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
     private var starts = [0]
     private let padding: CGFloat = 8
+    private var lineNumbers = [Int]()
+    private var foldWidth: CGFloat = 0
+    private var editor: FoldingTextView? { clientView as? FoldingTextView }
 
     init(scroll: NSScrollView, text: NSTextView) {
         super.init(scrollView: scroll, orientation: .verticalRuler)
@@ -124,11 +133,13 @@ final class LineRuler: NSRulerView {
 
     @objc private func viewportChanged() { needsDisplay = true }
 
-    func update(_ content: String) {
+    func update(_ content: String, lineNumbers: [Int] = []) {
+        self.lineNumbers = lineNumbers
+        foldWidth = editor?.folds?.regions.isEmpty == false ? 18 : 0
         starts = [0]
         for (offset, ch) in content.utf16.enumerated() where ch == 10 { starts.append(offset + 1) }
-        let width = ("\(starts.count)" as NSString).size(withAttributes: [.font: font]).width
-        ruleThickness = max(36, ceil(width) + 2 * padding)
+        let width = ("\(editor?.folds?.lineCount ?? starts.count)" as NSString).size(withAttributes: [.font: font]).width
+        ruleThickness = max(36, ceil(width) + 2 * padding) + foldWidth
         needsDisplay = true
     }
 
@@ -161,7 +172,41 @@ final class LineRuler: NSRulerView {
         ]
         for (number, frame) in labels(in: rect) {
             ("\(number)" as NSString).draw(in: frame, withAttributes: attributes)
+            guard let folds = editor?.folds, folds.regions[number] != nil else { continue }
+            let center = NSPoint(x: bounds.maxX - foldWidth / 2 - 2, y: frame.midY)
+            let arrow = NSBezierPath()
+            let down: CGFloat = isFlipped ? 1 : -1
+            if folds.collapsed.contains(number) {
+                arrow.move(to: NSPoint(x: center.x - 2, y: center.y - 4))
+                arrow.line(to: NSPoint(x: center.x + 3, y: center.y))
+                arrow.line(to: NSPoint(x: center.x - 2, y: center.y + 4))
+            } else {
+                arrow.move(to: NSPoint(x: center.x - 4, y: center.y - down * 2))
+                arrow.line(to: NSPoint(x: center.x, y: center.y + down * 3))
+                arrow.line(to: NSPoint(x: center.x + 4, y: center.y - down * 2))
+            }
+            arrow.lineWidth = 1.5
+            arrow.lineCapStyle = .round
+            arrow.lineJoinStyle = .round
+            NSColor.secondaryLabelColor.setStroke()
+            arrow.stroke()
         }
+    }
+
+    func foldLine(at point: NSPoint) -> Int? {
+        guard foldWidth > 0, viewport.contains(point), point.x >= bounds.maxX - foldWidth,
+              let folds = editor?.folds else { return nil }
+        return labels(in: viewport).first { number, frame in
+            folds.regions[number] != nil && point.y >= frame.minY && point.y < frame.maxY
+        }?.0
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let line = foldLine(at: convert(event.locationInWindow, from: nil)) else {
+            super.mouseDown(with: event)
+            return
+        }
+        editor?.toggleFold(line)
     }
 
     func labels(in rect: NSRect) -> [(Int, NSRect)] {
@@ -190,8 +235,8 @@ final class LineRuler: NSRulerView {
             }
             let frame = convert(line.offsetBy(dx: origin.x, dy: origin.y), from: text)
             guard frame.maxY > area.minY, frame.minY < area.maxY else { continue }
-            result.append((index + 1, NSRect(x: bounds.minX, y: frame.minY,
-                                           width: bounds.width - padding, height: frame.height)))
+            result.append((lineNumbers.isEmpty ? index + 1 : lineNumbers[index], NSRect(x: bounds.minX, y: frame.minY,
+                                           width: bounds.width - padding - foldWidth, height: frame.height)))
         }
         return result
     }

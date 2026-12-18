@@ -5,14 +5,25 @@ enum Conflict: String, CaseIterable, Sendable {
 }
 
 extension Archive {
-    func selection(_ path: String?) -> [Resource] {
-        guard let path else { return entries }
-        return entries.filter { $0.path == path || $0.path.hasPrefix(path + "/") }
+    func write(_ slice: Slice, to target: URL, replace: Bool = false) throws {
+        let fm = FileManager.default
+        let temp = target.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
+        let fd = open(temp.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+        guard fd >= 0 else { throw ViewerError("无法创建导出文件") }
+        defer { try? fm.removeItem(at: temp) }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        try copy(slice, to: handle)
+        try handle.close()
+        if replace {
+            guard rename(temp.path, target.path) == 0 else { throw ViewerError("无法替换文件") }
+        } else { try fm.moveItem(at: temp, to: target) }
     }
 
     @discardableResult
-    func export(_ items: [Resource], to root: URL, metadata: Bool, conflict: Conflict) throws -> Int {
+    func export(_ items: [Resource], to root: URL, metadata: Bool, conflict: Conflict,
+                protectedSource: URL? = nil) throws -> Int {
         let fm = FileManager.default
+        let protected = Set([source, protectedSource].compactMap { $0?.resolvingSymlinksInPath().path.lowercased() })
         var written = 0
         var reserved = Set<String>()
         var folders = [String: URL]()
@@ -23,19 +34,6 @@ extension Archive {
         func directory(_ url: URL) throws {
             if try kind(url) == nil { try fm.createDirectory(at: url, withIntermediateDirectories: false) }
             guard try kind(url) == .typeDirectory else { throw ViewerError("无法写入目录：\(url.path)") }
-        }
-        func write(_ slice: Slice, to target: URL) throws {
-            let temp = target.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
-            let fd = open(temp.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
-            guard fd >= 0 else { throw ViewerError("无法创建导出文件") }
-            defer { try? fm.removeItem(at: temp) }
-            let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-            try copy(slice, to: handle)
-            try handle.close()
-            if conflict == .replace {
-                guard rename(temp.path, target.path) == 0 else { throw ViewerError("无法替换文件") }
-            } else { try fm.moveItem(at: temp, to: target) }
-            written += 1
         }
         let root = root.resolvingSymlinksInPath()
         try directory(root)
@@ -64,14 +62,15 @@ extension Archive {
                 let occupiedFolder = entry.folder && counter > 1 && ((try? kind(target)) != nil)
                 if (existing.isEmpty && !duplicate && !occupiedFolder) || conflict == .replace {
                     guard !duplicate, existing.allSatisfy({ $0 == .typeRegular }),
-                          !outputs.contains(where: { $0.0.standardizedFileURL.path.lowercased() == source.resolvingSymlinksInPath().path.lowercased() })
+                          !outputs.contains(where: { protected.contains($0.0.standardizedFileURL.path.lowercased()) })
                     else { throw ViewerError("导出目标冲突，已停止写入") }
                     if entry.folder {
                         try directory(target)
                         folders[entry.path] = target
                     }
                     for (url, slice) in outputs {
-                        try write(slice, to: url)
+                        try write(slice, to: url, replace: conflict == .replace)
+                        written += 1
                         reserved.insert(url.path.lowercased())
                     }
                     break

@@ -13,6 +13,7 @@ enum PreviewMotion {
 final class MenuBar: NSObject, NSPopoverDelegate {
     private let popover = NSPopover()
     private var item: NSStatusItem?
+    private var keyMonitor: Any?
     private var revealTask: Task<Void, Never>?
     private(set) var session = Session()
     let settings: AppSettings
@@ -160,10 +161,52 @@ final class MenuBar: NSObject, NSPopoverDelegate {
         popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
+        installKeyMonitor()
+    }
+
+    // Capture command keys before the app menu can target a background document.
+    private func installKeyMonitor() {
+        guard keyMonitor == nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, self.popover.isShown,
+                  let window = self.popover.contentViewController?.view.window,
+                  window.isKeyWindow, event.window == nil || event.window === window,
+                  let action = BrowserShortcut.match(event) else { return event }
+            if !event.isARepeat { self.perform(action, in: window) }
+            return nil
+        }
+    }
+
+    func perform(_ action: BrowserShortcut, in window: NSWindow) {
+        if action == .cancel {
+            session.operation?.cancel()
+            return
+        }
+        guard session.busy == nil else { return }
+        if action == .open {
+            choose()
+            return
+        }
+        guard session.source != nil else { return }
+        switch action {
+        case .closeFile: reset()
+        case .openInWindow: presentWindow(session)
+        case .search: session.focusPathSearch.send()
+        case .find: DocumentFind.show(in: window)
+        case .copyPath:
+            if let path = session.selection { copyText(path) }
+        case .back: session.goBack()
+        case .enter:
+            if let path = session.selectedArchivePath { session.enter(path) }
+        case .compare, .exportAll, .exportSelection, .open, .cancel: break
+        }
     }
 
     func popoverDidClose(_ notification: Notification) {
-        if !popover.isShown { popover.contentViewController = nil }
+        guard !popover.isShown else { return }
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = nil
+        popover.contentViewController = nil
     }
 }
 

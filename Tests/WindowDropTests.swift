@@ -344,3 +344,134 @@ extension WindowDropTests {
     XCTAssertTrue(target.firstResponder === editor)
   }
 }
+
+extension WindowDropTests {
+  func testJSONFoldLineNumbersAndOffsets() throws {
+    let original = #"""
+    {
+      "Plist": {
+        "En": {
+          "Camera": "📷 \" } [",
+          "items": [
+            true,
+            null
+          ]
+        },
+        "Jp": {
+          "Camera": "写真"
+        }
+      }
+    }
+    """#
+    var folds = JSONFolds(original, lines: false)
+    XCTAssertEqual(Set(folds.regions.keys), [1, 2, 3, 5, 10])
+    folds.toggle(5)
+    folds.toggle(3)
+    let compact = folds.render()
+    XCTAssertTrue(compact.contains(#""En": { … },"#))
+    XCTAssertEqual(folds.lineNumbers, [1, 2, 3, 10, 11, 12, 13, 14])
+    let jp = (original as NSString).range(of: "写真")
+    XCTAssertEqual(folds.visibleRange(jp), (compact as NSString).range(of: "写真"))
+    XCTAssertEqual(folds.sourceRange(folds.visibleRange(jp)), jp)
+    folds.toggle(3)
+    XCTAssertTrue(folds.render().contains(#""items": [ … ]"#))
+    folds.setAll(collapsed: true)
+    XCTAssertEqual(folds.render(), "{ … }")
+    XCTAssertEqual(folds.sourceRange(NSRange(location: 0, length: 5)).length, original.utf16.count)
+    XCTAssertTrue(folds.reveal(jp))
+    XCTAssertEqual(folds.collapsed, [3, 5])
+    XCTAssertEqual(folds.render(), compact)
+    folds.setAll(collapsed: false)
+    XCTAssertEqual(folds.render(), original)
+  }
+
+  func testMalformedJSONLinesDoNotSwallowAdjacentFolds() throws {
+    let raw = "{\"items\":[{},1]}\nnot JSON {\n[2,3]\n}\n\"[escaped]\"\n{\"incomplete\""
+    let formatted = try XCTUnwrap(DocumentPreview.jsonLines(raw, truncated: true))
+    var folds = JSONFolds(formatted, lines: true)
+    XCTAssertEqual(folds.regions.count, 3)
+    folds.setAll(collapsed: true)
+    let compact = folds.render()
+    XCTAssertEqual(compact, "{ … }\n\nnot JSON {\n\n[ … ]\n\n}\n\n\"[escaped]\"")
+    let selection = (compact as NSString).range(of: "[ … ]")
+    XCTAssertEqual((formatted as NSString).substring(with: folds.sourceRange(selection)), "[\n  2,\n  3\n]")
+    XCTAssertEqual(folds.sourceRange(NSRange(location: 0, length: compact.utf16.count)).length, formatted.utf16.count)
+  }
+
+  func testJSONRulerInteractionAndCopy() async throws {
+    _ = NSApplication.shared
+    let target = window()
+    defer { target.close() }
+    let source = "{\n  \"En\": {\n    \"Camera\": \"" + String(repeating: "wrapped ", count: 30)
+      + "\"\n  },\n  \"Jp\": [\n    \"写真\"\n  ]\n}"
+    let pane = TextPane(content: source, language: "json", folding: true)
+    let host = NSHostingView(rootView: pane)
+    target.contentView = host
+    target.setContentSize(NSSize(width: 460, height: 420))
+    try await Task.sleep(for: .milliseconds(100))
+    target.layoutIfNeeded()
+    let view = try XCTUnwrap(documentText(in: host) as? FoldingTextView)
+    let scroll = try XCTUnwrap(view.enclosingScrollView)
+    let ruler = try XCTUnwrap(scroll.verticalRulerView as? LineRuler)
+    let frame = try XCTUnwrap(ruler.labels(in: ruler.bounds).first { $0.0 == 2 }?.1)
+    let point = NSPoint(x: ruler.bounds.maxX - 10, y: frame.midY)
+    XCTAssertEqual(ruler.foldLine(at: point), 2)
+    XCTAssertNil(ruler.foldLine(at: NSPoint(x: 4, y: point.y)))
+    let event = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown,
+      location: ruler.convert(point, to: nil), modifierFlags: [], timestamp: 0,
+      windowNumber: target.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+    ruler.mouseDown(with: event)
+    target.layoutIfNeeded()
+    XCTAssertTrue(view.string.contains(#""En": { … },"#))
+    XCTAssertEqual(ruler.labels(in: ruler.bounds).map(\.0), [1, 2, 5, 6, 7, 8])
+    host.rootView = pane
+    await Task.yield()
+    XCTAssertEqual(view.folds?.collapsed, [2])
+    view.collapseAllFolds()
+    view.selectAll(nil)
+    let pasteboard = NSPasteboard.withUniqueName()
+    defer { pasteboard.releaseGlobally() }
+    XCTAssertTrue(view.writeSelection(to: pasteboard, types: [.string]))
+    XCTAssertEqual(pasteboard.string(forType: .string), source)
+    view.revealMatch((source as NSString).range(of: "写真"))
+    XCTAssertEqual(view.folds?.collapsed, [2])
+    XCTAssertEqual((view.string as NSString).substring(with: view.selectedRange()), "写真")
+    view.expandAllFolds()
+    XCTAssertEqual(view.string, source)
+    host.rootView = TextPane(content: source, language: "json")
+    try await Task.sleep(for: .milliseconds(80))
+    XCTAssertNil(view.folds)
+    XCTAssertNil(ruler.foldLine(at: point))
+  }
+}
+
+extension WindowDropTests {
+  func testFoldKeepsScrolledLineAndHighlight() async throws {
+    _ = NSApplication.shared
+    let target = window()
+    defer { target.close() }
+    let source = Array(repeating: "{\n  \"id\": 10\n}", count: 100).joined(separator: "\n\n")
+    let host = NSHostingView(rootView: TextPane(content: source, language: "ndjson", folding: true))
+    target.contentView = host
+    target.setContentSize(NSSize(width: 400, height: 230))
+    try await Task.sleep(for: .milliseconds(100))
+    target.layoutIfNeeded()
+    let text = try XCTUnwrap(documentText(in: host) as? FoldingTextView)
+    let ruler = try XCTUnwrap(text.enclosingScrollView?.verticalRulerView as? LineRuler)
+    text.scroll(NSPoint(x: 0, y: 1400))
+    target.layoutIfNeeded()
+    let (line, frame) = try XCTUnwrap(ruler.labels(in: ruler.bounds).first { ($0.0 - 1) % 4 == 0 })
+    let key = (source as NSString).range(of: "\"id\"")
+    let color = text.textStorage?.attribute(.foregroundColor, at: key.location, effectiveRange: nil) as? NSColor
+    text.toggleFold(line)
+    target.layoutIfNeeded()
+    let folded = try XCTUnwrap(ruler.labels(in: ruler.bounds).first { $0.0 == line })
+    XCTAssertEqual(folded.1.midY, frame.midY, accuracy: 1)
+    XCTAssertEqual(text.textStorage?.attribute(.foregroundColor, at: key.location, effectiveRange: nil) as? NSColor, color)
+    text.toggleFold(line)
+    target.layoutIfNeeded()
+    let restored = try XCTUnwrap(ruler.labels(in: ruler.bounds).first { $0.0 == line })
+    XCTAssertEqual(restored.1.midY, frame.midY, accuracy: 1)
+    XCTAssertEqual(text.string, source)
+  }
+}

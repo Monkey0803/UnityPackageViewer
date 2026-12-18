@@ -25,6 +25,7 @@ struct Resource: Identifiable, Sendable {
 final class Archive: Sendable {
     static let maxEntries = 100_000
     let format: ArchiveFormat
+    let packageSize: Int
     let fileCount: Int
     let skippedCount: Int
     let fileSize: Int
@@ -35,11 +36,23 @@ final class Archive: Sendable {
     let entries: [Resource]
     private let data: Data
 
-    init(_ source: URL, limit: Int = 16 << 30, parent: Archive? = nil) throws {
+    static let defaultLimit = 16 << 30
+
+    func selection(_ path: String?) -> [Resource] {
+        guard let path else { return entries }
+        return entries.filter { $0.path == path || $0.path.hasPrefix(path + "/") }
+    }
+
+    init(_ source: URL, limit: Int = Archive.defaultLimit, parent: Archive? = nil) throws {
         try Task.checkCancellation()
-        guard source.isFileURL, let kind = ArchiveFormat.detect(source.lastPathComponent),
-              (try source.resourceValues(forKeys: [.isRegularFileKey])).isRegularFile == true
-        else { throw ViewerError("请选择支持的本地开发包或压缩包") }
+        guard source.isFileURL, let kind = ArchiveFormat.detect(source.lastPathComponent) else {
+            throw ViewerError("请选择支持的本地开发包或压缩包")
+        }
+        let info = try source.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard info.isRegularFile == true, let size = info.fileSize else {
+            throw ViewerError("请选择支持的本地开发包或压缩包")
+        }
+        packageSize = size
         self.format = kind
         self.source = parent?.source ?? source
         displayName = source.lastPathComponent
@@ -90,6 +103,19 @@ final class Archive: Sendable {
 
     func read(_ slice: Slice, maximum: Int = .max) -> Data {
         data.subdata(in: slice.offset..<(slice.offset + min(maximum, slice.size)))
+    }
+
+    func matches(_ lhs: Slice?, in other: Archive, _ rhs: Slice?) throws -> Bool {
+        guard let lhs, let rhs else { return lhs == nil && rhs == nil }
+        guard lhs.size == rhs.size else { return false }
+        let chunk = 1 << 20
+        for offset in stride(from: 0, to: lhs.size, by: chunk) {
+            try Task.checkCancellation()
+            let count = min(chunk, lhs.size - offset)
+            let a = lhs.offset + offset, b = rhs.offset + offset
+            if data[a..<(a + count)] != other.data[b..<(b + count)] { return false }
+        }
+        return true
     }
 
     func copy(_ slice: Slice, to handle: FileHandle) throws {

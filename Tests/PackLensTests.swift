@@ -4,6 +4,61 @@ import AppKit
 import Foundation
 
 final class PackLensTests: XCTestCase {
+    @MainActor
+    func testBrowserShortcutMatching() {
+        func match(_ key: String, _ flags: NSEvent.ModifierFlags) -> BrowserShortcut? {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                             timestamp: 0, windowNumber: 0, context: nil, characters: key,
+                             charactersIgnoringModifiers: key, isARepeat: false, keyCode: 0)
+                .flatMap(BrowserShortcut.match)
+        }
+        XCTAssertEqual(Set(BrowserShortcut.allCases.map(\.symbols)).count, BrowserShortcut.allCases.count)
+        XCTAssertEqual(BrowserShortcut.openInWindow.symbols, "⌘↩")
+        XCTAssertEqual(BrowserShortcut.closeFile.symbols, "⌘W")
+        XCTAssertEqual(match("\r", .command), .openInWindow)
+        XCTAssertEqual(match("w", .command), .closeFile)
+        XCTAssertEqual(match("F", [.shift, .command]), .search)
+        XCTAssertEqual(match("f", .command), .find)
+        XCTAssertEqual(match("c", [.option, .command]), .copyPath)
+        XCTAssertNil(match("c", .command))
+        XCTAssertNil(match("w", []))
+        XCTAssertNil(match("w", [.command, .control]))
+        XCTAssertNil(match("w", [.command, .shift]))
+    }
+
+    @MainActor
+    func testPopoverShortcutIsolation() async throws {
+        var transferred: Session?
+        let menu = MenuBar(settings: AppSettings()) { transferred = $0 }
+        let window = NSWindow()
+        let preview = menu.session
+        menu.perform(.openInWindow, in: window)
+        XCTAssertNil(transferred)
+        let inner = try package("inner.zip", files: ["inside.txt": Data("test".utf8)])
+        let outer = try package("outer.zip", files: ["inner.zip": try Data(contentsOf: inner)])
+        preview.load(outer)
+        menu.perform(.closeFile, in: window)
+        XCTAssertTrue(menu.session === preview)
+        await preview.operation?.value
+        preview.selection = "inner.zip"
+        menu.perform(.enter, in: window)
+        await preview.operation?.value
+        XCTAssertEqual(preview.parents.count, 1)
+        preview.query = "inside"
+        preview.selection = "inside.txt"
+        menu.perform(.openInWindow, in: window)
+        let main = try XCTUnwrap(transferred)
+        XCTAssertFalse(main === preview)
+        XCTAssertEqual(main.query, "inside")
+        XCTAssertEqual(main.selection, "inside.txt")
+        menu.perform(.back, in: window)
+        XCTAssertTrue(preview.parents.isEmpty)
+        menu.perform(.closeFile, in: window)
+        XCTAssertNil(menu.session.source)
+        XCTAssertEqual(main.parents.count, 1)
+        XCTAssertEqual(main.selection, "inside.txt")
+    }
+
     private let fm = FileManager.default
     private let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     private var sample: URL {
@@ -399,6 +454,42 @@ extension PackLensTests {
         XCTAssertEqual(child.children?.last?.children?.last?.target,"file.cs")
     }
 
+    func testFinderPreviewRegistersAppArchiveTypes() throws {
+        func plist(_ path: String) throws -> NSDictionary {
+            try NSDictionary(contentsOf: sample.deletingLastPathComponent().appendingPathComponent(path),
+                             error: ())
+        }
+        let types = try XCTUnwrap(try plist("Viewer/Info.plist")["CFBundleDocumentTypes"] as? [[String: Any]])
+        let expected = types.flatMap { $0["LSItemContentTypes"] as? [String] ?? [] }
+        let info = try XCTUnwrap(try plist("QuickLook/Info.plist")["NSExtension"] as? [String: Any])
+        XCTAssertEqual(info["NSExtensionPointIdentifier"] as? String, "com.apple.quicklook.preview")
+        let attributes = try XCTUnwrap(info["NSExtensionAttributes"] as? [String: Any])
+        let supported = try XCTUnwrap(attributes["QLSupportedContentTypes"] as? [String])
+        XCTAssertEqual(Set(supported), Set(expected))
+        XCTAssertTrue(supported.contains("local.unitypackageviewer.unitypackage"))
+    }
+
+    @MainActor
+    func testPreviewSessionBudgetAppliesToNestedPackages() async throws {
+        let jar = try package("classes.jar", files: ["demo/A.class": Data([1, 2, 3])])
+        let bytes = try Data(contentsOf: jar)
+        let aar = try package("demo.aar", files: ["classes.jar": bytes])
+        let session = Session(limit: bytes.count)
+        session.load(aar)
+        await session.operation?.value
+        XCTAssertEqual(session.archive?.remaining, 0)
+        let nested = try XCTUnwrap(session.archive?.entries.first)
+        XCTAssertTrue(ResourceListing.archives.includes(nested, query: ""))
+        XCTAssertTrue(ResourceListing.files.includes(nested, query: ""))
+        XCTAssertTrue(ResourceListing.tree.includes(nested, query: "CLASSES"))
+        session.enter("classes.jar")
+        await session.operation?.value
+        XCTAssertNotNil(session.error)
+        XCTAssertEqual(session.archive?.format, .aar)
+        XCTAssertTrue(session.parents.isEmpty)
+        XCTAssertNil(session.busy)
+    }
+
     @MainActor
     func testNestedNavigation() async throws {
         let jar = try package("classes.jar",files:["demo/A.class":Data([1,2,3])])
@@ -407,7 +498,11 @@ extension PackLensTests {
         session.load(aar)
         await session.operation?.value
         session.query = "classes"
-        session.enter("lib/classes.jar")
+        XCTAssertFalse(session.canGoBack)
+        session.selection = "lib"
+        XCTAssertNil(session.selectedArchivePath)
+        session.selection = "lib/classes.jar"
+        session.enter(try XCTUnwrap(session.selectedArchivePath))
         await session.operation?.value
         XCTAssertEqual(session.archive?.format,.jar)
         XCTAssertEqual(session.selection,"demo/A.class")
@@ -420,7 +515,10 @@ extension PackLensTests {
         XCTAssertEqual(copy.query, "classes")
         XCTAssertEqual(copy.selection, "lib/classes.jar")
         XCTAssertEqual(session.archive?.format, .jar)
-        session.back(to: 0)
+        XCTAssertNil(session.selectedArchivePath)
+        XCTAssertTrue(session.canGoBack)
+        session.goBack()
+        XCTAssertFalse(session.canGoBack)
         XCTAssertEqual(session.archive?.format,.aar)
         XCTAssertEqual(session.selection,"lib/classes.jar")
         XCTAssertEqual(session.expanded,["lib"])
@@ -565,6 +663,62 @@ extension PackLensTests {
 
 extension PackLensTests {
     @MainActor
+    private func findText(_ view: NSView) -> NSTextView? {
+        if let text = view as? NSTextView, !text.isFieldEditor { return text }
+        for child in view.subviews {
+            if let text = findText(child) { return text }
+        }
+        return nil
+    }
+
+    @MainActor
+    func testCompactPreviewNotice() async throws {
+        _ = NSApplication.shared
+        let url = try package("shortcuts.zip", files: [
+            "inner.zip": Data(repeating: 0, count: 180),
+            "large.bin": Data(repeating: 0, count: 4097),
+            "large.txt": Data(String(repeating: String(repeating: "a", count: 63) + "\n", count: 16_385).utf8)
+        ])
+        let session = Session()
+        session.load(url)
+        await session.operation?.value
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 820, height: 540),
+                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        for path in ["inner.zip", "large.bin", "large.txt"] {
+            session.reveal(path)
+            let host = NSHostingView(rootView: QuickPreview(session: session, settings: AppSettings(),
+                                                            menu: nil, animated: false, anchor: .top))
+            host.sizingOptions = []
+            window.contentView = host
+            for _ in 0..<150 {
+                window.layoutIfNeeded()
+                if findText(host) != nil { break }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            let text = try XCTUnwrap(findText(host))
+            let scroll = try XCTUnwrap(text.enclosingScrollView)
+            var overhead: CGFloat?
+            for (appearance, height) in [(NSAppearance.Name.aqua, 540.0), (.darkAqua, 700.0)] {
+                window.appearance = NSAppearance(named: appearance)
+                window.setContentSize(NSSize(width: 820, height: height))
+                await Task.yield()
+                window.layoutIfNeeded()
+                let chrome = host.bounds.height - scroll.bounds.height
+                // Header, file details, compact notice and footer should stay fixed when resized.
+                XCTAssertLessThan(chrome, 210, path)
+                if let overhead { XCTAssertEqual(chrome, overhead, accuracy: 2, path) }
+                overhead = chrome
+                if path == "inner.zip" {
+                    XCTAssertEqual(text.string.split(separator: "\n").count, 12)
+                    XCTAssertLessThanOrEqual(text.frame.height, scroll.contentSize.height + 1)
+                }
+            }
+        }
+    }
+
+    @MainActor
     func testJSONLinesInBothViewers() async throws {
         _ = NSApplication.shared
         let record = #"{"type":"message","payload":{"text":"中文 https://example.org/a\n\"quote\"","id":42}}"#
@@ -578,13 +732,6 @@ extension PackLensTests {
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
-        func findText(_ view: NSView) -> NSTextView? {
-            if let text = view as? NSTextView, !text.isFieldEditor { return text }
-            for child in view.subviews {
-                if let text = findText(child) { return text }
-            }
-            return nil
-        }
         let hosts: [NSView] = [
             NSHostingView(rootView: Browser(session: session, open: {})),
             NSHostingView(rootView: QuickPreview(session: session.copyForWindow(), settings: AppSettings(),
@@ -600,10 +747,180 @@ extension PackLensTests {
             let text = try XCTUnwrap(findText(host))
             XCTAssertTrue(text.string.hasPrefix("{\n  \"type\": \"message\""))
             XCTAssertTrue(text.string.contains("}\n\n{\n"))
+            let editor = try XCTUnwrap(text as? FoldingTextView)
+            let full = text.string
+            editor.toggleFold(1)
+            XCTAssertTrue(text.string.hasPrefix("{ … }\n\n{\n"))
+            editor.expandAllFolds()
+            XCTAssertEqual(text.string, full)
             XCTAssertTrue(text.usesFindBar)
             let last = (text.string as NSString).range(of: "中文", options: .backwards)
             XCTAssertNotEqual(last.location, NSNotFound)
             if last.location != NSNotFound { text.scrollRangeToVisible(last) }
         }
+    }
+}
+
+extension PackLensTests {
+    func testCompareAndExportChanges() throws {
+        var bytes = Data(repeating: 0, count: (1 << 20) + 1)
+        let old = try Archive(package("before.zip", files: [
+            "SDK/a.txt": Data("header\nold\nend".utf8), "old.txt": Data(), "data.bin": bytes, "keep": Data([77])]))
+        bytes[1 << 20] = 1
+        let new = try Archive(package("after.zip", files: [
+            "SDK/a.txt": Data("header\nnew\nend".utf8), "new.txt": Data(), "data.bin": bytes, "keep": Data([77])]))
+        let comparison = try PackageComparison(old: old, new: new)
+        XCTAssertEqual(comparison.counts, [.added: 1, .removed: 1, .modified: 2, .unchanged: 1])
+        let file = try XCTUnwrap(comparison.files.first { $0.id == "SDK/a.txt" })
+        let diff = try comparison.difference(file, metadata: false)
+        XCTAssertTrue(diff.contains("-    2        old"))
+        XCTAssertTrue(diff.contains("+          2  new"))
+        XCTAssertEqual(comparison.exports.map(\.path), ["SDK/a.txt","data.bin","new.txt"])
+        let output = temp.appendingPathComponent("changes")
+        XCTAssertEqual(try new.export(comparison.exports, to: output, metadata: false, conflict: .keep), 3)
+        XCTAssertEqual(try Data(contentsOf: output.appendingPathComponent("data.bin")), bytes)
+        XCTAssertFalse(fm.fileExists(atPath: output.appendingPathComponent("old.txt").path))
+        XCTAssertFalse(fm.fileExists(atPath: output.appendingPathComponent("keep").path))
+        let reverse = try PackageComparison(old: new, new: old)
+        XCTAssertEqual(reverse.files.first { $0.id == "old.txt" }?.kind, .added)
+        XCTAssertEqual(reverse.files.first { $0.id == "new.txt" }?.kind, .removed)
+        let same = try PackageComparison(old: old, new: old)
+        XCTAssertTrue(same.exports.isEmpty)
+        XCTAssertEqual(same.counts[.unchanged], old.fileCount)
+    }
+
+    func testCompareUnityMetadataAndProtection() throws {
+        let old = try Archive(fixture("Assets/文件.cs"))
+        let dir = temp.appendingPathComponent("input/0123456789abcdef0123456789abcdef")
+        try Data("guid: new".utf8).write(to: dir.appendingPathComponent("asset.meta"))
+        let new = try Archive(fixture("Assets/文件.cs"))
+        let comparison = try PackageComparison(old: old, new: new)
+        let file = try XCTUnwrap(comparison.files.first)
+        XCTAssertEqual(file.kind, .modified)
+        XCTAssertFalse(file.assetChanged)
+        XCTAssertTrue(file.metaChanged)
+        XCTAssertTrue(try comparison.difference(file, metadata: true).contains("guid: new"))
+        let archive = try Archive(package("test.zip", files: ["package.unitypackage": Data([1])]))
+        let original = try Data(contentsOf: old.source)
+        XCTAssertThrowsError(try archive.export(archive.entries.filter { !$0.folder }, to: temp,
+            metadata: false, conflict: .replace, protectedSource: old.source))
+        XCTAssertEqual(try Data(contentsOf: old.source), original)
+    }
+
+    @MainActor
+    func testComparisonDropAndNestedSession() async throws {
+        let jar1 = try package("first.jar", files: ["A.class": Data([0,1])])
+        let jar2 = try package("second.jar", files: ["A.class": Data([0,2])])
+        let a = try package("old.aar", files: ["classes.jar": Data(contentsOf: jar1)])
+        let b = try package("new.aar", files: ["classes.jar": Data(contentsOf: jar2)])
+        let session = Session()
+        session.load(a)
+        await session.operation?.value
+        let original = session.archive
+        session.query = "classes"
+        session.receive([NSItemProvider(object: a as NSURL), NSItemProvider(object: b as NSURL)])
+        for _ in 0..<150 where session.comparison == nil && session.error == nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertNil(session.error)
+        let pair = try XCTUnwrap(session.comparison)
+        XCTAssertEqual(pair.old.source.lastPathComponent, "old.aar")
+        XCTAssertEqual(pair.new.source.lastPathComponent, "new.aar")
+        let file = try XCTUnwrap(pair.files.first)
+        XCTAssertTrue(file.canEnter)
+        XCTAssertFalse(session.canGoBack)
+        XCTAssertNil(session.selectedArchivePath)
+        session.enterComparison(file)
+        await session.operation?.value
+        let nested = try XCTUnwrap(session.comparison)
+        XCTAssertEqual(session.comparisons.count, 2)
+        let binary = try XCTUnwrap(nested.files.first)
+        XCTAssertEqual(binary.kind, .modified)
+        XCTAssertThrowsError(try nested.difference(binary, metadata: false))
+        session.compare(a, temp.appendingPathComponent("bad.zip"))
+        await session.operation?.value
+        XCTAssertNotNil(session.error)
+        XCTAssertTrue(session.comparison?.new === nested.new)
+        session.compare(a,b)
+        session.operation?.cancel()
+        await session.operation?.value
+        XCTAssertTrue(session.comparison?.new === nested.new)
+        XCTAssertTrue(session.canGoBack)
+        session.goBack()
+        XCTAssertFalse(session.canGoBack)
+        XCTAssertTrue(session.comparison?.new === pair.new)
+        session.comparisons.removeAll()
+        XCTAssertTrue(session.archive === original)
+        XCTAssertEqual(session.query, "classes")
+    }
+
+    func testBoundedLineDifference() throws {
+        let insert = try LineDifference.render([], ["新增"])
+        XCTAssertTrue(insert.hasPrefix("+"))
+        XCTAssertTrue(try LineDifference.render(["删除"], []).hasPrefix("-"))
+        let many = [Substring](repeating: "one", count: 3000)
+        XCTAssertThrowsError(try LineDifference.render(many, [Substring](repeating: "two", count: 3000)))
+        XCTAssertTrue(try LineDifference.render(many + ["last"], many + ["end"]).contains("3001"))
+    }
+}
+
+extension PackLensTests {
+    @MainActor
+    func testJSONTreeSearchCopyAndExpansion() throws {
+        let raw = #"{"payload":[{"ID":123456789012345678901,"ID":1.20e+10,"na\u006de":"a\n\"b"}],"empty":{},"flag":false,"other":null}"#
+        let root = try JSONTree.parse(raw, lines: false, truncated: false)
+        XCTAssertEqual(root.copyValue, raw)
+        let nodes = try XCTUnwrap(root.children)
+        XCTAssertEqual(nodes.map(\.key), ["payload", "empty", "flag", "other"])
+        XCTAssertEqual(nodes.map(\.type), ["Array", "Object", "Boolean", "Null"])
+        XCTAssertEqual(nodes[1].copyValue, "{}")
+        XCTAssertEqual(nodes[2].copyValue, "false")
+        XCTAssertEqual(nodes[3].copyValue, "null")
+        let ids = root.fieldMatches("id")
+        XCTAssertEqual(ids.compactMap { $0.last?.copyValue }, ["123456789012345678901", "1.20e+10"])
+        XCTAssertEqual(root.fieldMatches("name").first?.last?.copyValue, "a\n\"b")
+        XCTAssertTrue(root.fieldMatches("missing").isEmpty)
+        let outline = PropertyOutline(frame: NSRect(x: 0, y: 0, width: 640, height: 300))
+        let match = try XCTUnwrap(ids.last)
+        outline.display(root, match: match)
+        XCTAssertTrue(outline.isItemExpanded(nodes[0]))
+        XCTAssertTrue(outline.item(atRow: outline.selectedRow) as? PropertyNode === match.last)
+        outline.collapseItem(nodes[0])
+        outline.display(root, match: match)
+        XCTAssertFalse(outline.isItemExpanded(nodes[0]))
+    }
+
+    func testJSONLinesTreePreservesPhysicalLinesAndInvalidRecords() throws {
+        let raw = "\r\n{\"id\":1}\r\nbad line\n   \n[true,{\"ID\":2}]\n{\"unfinished\":"
+        let tree = try JSONTree.parse(raw, lines: true, truncated: true)
+        let records = try XCTUnwrap(tree.children)
+        XCTAssertEqual(records.map(\.key), ["第 2 行", "第 3 行", "第 5 行"])
+        XCTAssertEqual(records[1].type, "无效 JSON")
+        XCTAssertEqual(records[1].copyValue, "bad line")
+        XCTAssertEqual(records[2].copyValue, #"[true,{"ID":2}]"#)
+        XCTAssertEqual(tree.fieldMatches("id").compactMap { $0.last?.value }, ["1", "2"])
+        XCTAssertFalse(tree.copyValue.contains("unfinished"))
+        XCTAssertThrowsError(try JSONTree.parse("bad", lines: false, truncated: false))
+        XCTAssertThrowsError(try JSONTree.parse("{}", lines: false, truncated: true))
+        XCTAssertThrowsError(try JSONTree.parse("[" + String(repeating: "0,", count: 50_000) + "1]",
+                                                lines: false, truncated: false))
+    }
+
+    @MainActor
+    func testFilePromiseWritesExactBytesWithoutOverwriting() throws {
+        let bytes = Data(repeating: 0xAB, count: (1 << 20) + 17)
+        let archive = try Archive(package("drag.zip", files: ["dir/example.bin": bytes]))
+        let item = try XCTUnwrap(archive.entries.first { !$0.folder })
+        let promise = ResourcePromise(archive: archive, name: item.name, slice: try XCTUnwrap(item.asset))
+        let provider = NSFilePromiseProvider(fileType: "public.data", delegate: promise)
+        XCTAssertEqual(promise.filePromiseProvider(provider, fileNameForType: "public.data"), "example.bin")
+        let target = temp.appendingPathComponent("example 2.bin")
+        var results = [Bool]()
+        for _ in 0..<2 {
+            promise.filePromiseProvider(provider, writePromiseTo: target) { results.append($0 == nil) }
+        }
+        XCTAssertEqual(results, [true, false])
+        XCTAssertEqual(try Data(contentsOf: target), bytes)
+        XCTAssertFalse(fm.fileExists(atPath: temp.appendingPathComponent("example.bin").path))
     }
 }

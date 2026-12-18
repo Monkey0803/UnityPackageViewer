@@ -13,6 +13,16 @@ struct Inspector: View {
     @State private var showAnalysis = true
     @State private var tab = 0
     @State private var raw = false
+    private enum JSONMode { case formatted, tree, original }
+    @State private var jsonMode = JSONMode.formatted
+
+    private var language: String {
+        tab == 1 ? "meta" : (item.name as NSString).pathExtension.lowercased()
+    }
+
+    private var isJSON: Bool {
+        DocumentPreview.jsonExtensions.contains(language) || DocumentPreview.jsonLinesExtensions.contains(language)
+    }
     @State private var preview: Preview?
     @State private var zoom = 1.0
 
@@ -27,10 +37,23 @@ struct Inspector: View {
     private var hasControls: Bool {
         if item.meta != nil || item.thumbnail != nil || !analysis.isEmpty { return true }
         switch preview {
-        case .image, .markdown, .table, .plist, .text(_, .some, _): return true
+        case .image, .markdown, .table, .plist: return true
+        case .text: return isJSON
         default: return false
         }
     }
+
+    #if !QUICK_LOOK
+    private var showsTextPane: Bool {
+        guard analysis.isEmpty || !showAnalysis else { return false }
+        switch preview {
+        case .text: return jsonMode != .tree
+        case .hex: return true
+        case .markdown, .table, .plist: return raw
+        default: return false
+        }
+    }
+    #endif
 
     var body: some View {
         VStack(spacing: 0) {
@@ -47,11 +70,14 @@ struct Inspector: View {
                         .lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(item.path)
                 }
                 Spacer()
-                if let slice { Text(sizeText(slice.size)).foregroundStyle(.secondary) }
+                if let slice { Text(sizeText(slice.size)).foregroundStyle(.secondary).fixedSize() }
+                #if !QUICK_LOOK
+                if showsTextPane { DocumentFindButton() }
+                #endif
                 Button {
                     copyText(item.path)
                 } label: {
-                    ActionIcon("doc.on.doc")
+                    ActionIcon("doc.on.doc").shortcutHint(.copyPath)
                 }
                 .buttonStyle(.borderless)
                 .help("复制原始路径").accessibilityLabel("复制原始路径")
@@ -75,7 +101,12 @@ struct Inspector: View {
                     Spacer()
                     if analysis.isEmpty || !showAnalysis {
                         switch preview {
-                        case .text(_, .some, _): toggle("格式化", "原文")
+                        case .text(_, let pretty, _) where isJSON:
+                            Picker("显示方式", selection: $jsonMode) {
+                                if pretty != nil { Text("格式化").tag(JSONMode.formatted) }
+                                Text("树形").tag(JSONMode.tree)
+                                Text("原文").tag(JSONMode.original)
+                            }.labelsHidden().pickerStyle(.segmented).fixedSize()
                         case .table: toggle("表格", "原文")
                         case .markdown: toggle("渲染", "原文")
                         case .plist: toggle("属性树", "XML")
@@ -98,7 +129,7 @@ struct Inspector: View {
                 }.controlSize(.small).padding(.horizontal, 16).padding(.vertical, 9)
                 Divider()
             }
-            Group {
+            VStack(spacing: 0) {
                 if showAnalysis && !analysis.isEmpty {
                     List(analysis, children: \.children) { node in
                         if let target = node.target {
@@ -121,6 +152,7 @@ struct Inspector: View {
             analysis = []
             showAnalysis = true
             raw = false
+            jsonMode = .formatted
             zoom = 1
             guard let slice else { return }
             let name = tab == 0 ? item.name : (tab == 1 ? "asset.meta" : "preview.png")
@@ -135,7 +167,10 @@ struct Inspector: View {
             } onCancel: {
                 work.cancel()
             }
-            if !Task.isCancelled { (preview, analysis) = result }
+            if !Task.isCancelled {
+                if case .text(_, nil, _) = result.0 { jsonMode = .original }
+                (preview, analysis) = result
+            }
         }
     }
 
@@ -150,10 +185,14 @@ struct Inspector: View {
                 }
             }
         case .text(let text, let pretty, let truncated):
-            if truncated { Text("仅显示前 1 MiB").foregroundStyle(.secondary).padding(6) }
-            TextPane(
-                content: raw ? text : (pretty ?? text),
-                language: tab == 1 ? "meta" : (item.name as NSString).pathExtension.lowercased())
+            if truncated { previewNotice("仅显示前 1 MiB") }
+            if jsonMode == .tree {
+                JSONTreeView(text: text, lines: DocumentPreview.jsonLinesExtensions.contains(language),
+                             truncated: truncated)
+            } else {
+                TextPane(content: jsonMode == .original ? text : (pretty ?? text), language: language,
+                         folding: isJSON && jsonMode == .formatted && pretty != nil)
+            }
         case .markdown(let rendered, let text):
             if raw {
                 TextPane(content: text)
@@ -166,7 +205,7 @@ struct Inspector: View {
         case .table(let rows, let text):
             if raw { TextPane(content: text) } else { DataGrid(rows: rows) }
         case .hex(let hex, let truncated):
-            Text(truncated ? "十六进制 · 仅显示前 4 KiB" : "十六进制").padding(6)
+            previewNotice(truncated ? "十六进制 · 仅显示前 4 KiB" : "十六进制")
             TextPane(content: hex, numbered: false)
         case .plist(let tree, let xml):
             if raw {
@@ -177,6 +216,16 @@ struct Inspector: View {
         case nil:
             if slice == nil { ContentUnavailableView("文件夹", systemImage: "folder") } else { ProgressView() }
         }
+    }
+
+    @ViewBuilder private func previewNotice(_ title: String) -> some View {
+        Text(title)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: 28)
+        Divider()
     }
 
     private func toggle(_ a: String, _ b: String) -> some View {
