@@ -19,6 +19,7 @@ final class PackLensTests: XCTestCase {
         XCTAssertEqual(match("w", .command), .closeFile)
         XCTAssertEqual(match("F", [.shift, .command]), .search)
         XCTAssertEqual(match("f", .command), .find)
+        XCTAssertEqual(match("f", [.option, .command]), .fullText)
         XCTAssertEqual(match("c", [.option, .command]), .copyPath)
         XCTAssertNil(match("c", .command))
         XCTAssertNil(match("w", []))
@@ -1233,5 +1234,302 @@ extension PackLensTests {
         let slice = try XCTUnwrap(archive.selection(path).first?.asset)
         guard case .signing(let nested) = Preview.load(archive, slice, name: path) else { return XCTFail() }
         XCTAssertEqual(nested.profile?.kind, "Apple Profile")
+    }
+}
+
+extension PackLensTests {
+    @MainActor
+    func testComparisonSurvivesFailedOrCancelledReplacement() async throws {
+        let url = try package("base.zip", files: ["a": Data([1])])
+        let session = Session()
+        session.compare(url, url)
+        await session.operation?.value
+        let level = try XCTUnwrap(session.comparisons.last)
+        session.load(temp.appendingPathComponent("missing.zip"))
+        await session.operation?.value
+        XCTAssertNotNil(session.error)
+        XCTAssertTrue(level === session.comparisons.last)
+        session.load(url)
+        session.operation?.cancel()
+        await session.operation?.value
+        XCTAssertTrue(level === session.comparisons.last)
+        session.load(url)
+        await session.operation?.value
+        XCTAssertTrue(session.comparisons.isEmpty)
+    }
+
+    func testRepeatedLargeArchiveRelease() throws {
+        let path = String(repeating: "folder/", count: 110) + "large.bin"
+        let url = try fixture(path, asset: Data(count: 128 << 20))
+        for _ in 0..<3 {
+            weak var released: Archive?
+            try autoreleasepool {
+                let archive = try Archive(url)
+                released = archive
+                XCTAssertEqual(archive.fileSize, 128 << 20)
+                XCTAssertEqual(Node.tree(archive.entries).first?.name, "folder")
+            }
+            XCTAssertNil(released)
+        }
+    }
+}
+
+extension PackLensTests {
+    func testCaseDistinctAndroidResources() throws {
+        let url = temp.appendingPathComponent("case.apk")
+        for path in ["a.png", "A.png"] {
+            let dir = temp.appendingPathComponent(path + UUID().uuidString)
+            try fm.createDirectory(at: dir, withIntermediateDirectories: false)
+            try Data(path.utf8).write(to: dir.appendingPathComponent(path))
+            let zip = Process()
+            zip.currentDirectoryURL = dir
+            zip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+            zip.arguments = ["-q", url.path, path]
+            try zip.run()
+            zip.waitUntilExit()
+            XCTAssertEqual(zip.terminationStatus, 0)
+        }
+        let a = try Archive(url)
+        XCTAssertEqual(a.entries.map(\.path), ["A.png", "a.png"])
+        XCTAssertEqual(try a.export(a.entries, to: temp, metadata: false, conflict: .keep), 2)
+        XCTAssertEqual(try Data(contentsOf: temp.appendingPathComponent("a 2.png")), Data("a.png".utf8))
+        XCTAssertThrowsError(try a.export(a.entries, to: temp, metadata: false, conflict: .replace))
+    }
+}
+
+extension PackLensTests {
+    func testInterruptedReadRecovery() throws {
+        let root = temp.resolvingSymlinksInPath()
+        let abandoned = root.appendingPathComponent("PackLens-cache-999999-\(UUID())")
+        let active = root.appendingPathComponent(Archive.temporaryURL().lastPathComponent)
+        let other = root.appendingPathComponent("PackLens-cache-999999-other")
+        for url in [abandoned, active, other] { try Data([1]).write(to: url) }
+        let mount = root.appendingPathComponent("PackLens-DMG-999999-\(UUID())")
+        try fm.createDirectory(at: mount, withIntermediateDirectories: false)
+        try tool("hdiutil", ["create", "-srcfolder", active.path, "-fs", "HFS+", "recovery.dmg"])
+        try tool("hdiutil", ["attach", "-readonly", "-nobrowse", "-mountpoint", mount.path, "recovery.dmg"])
+        defer {
+            if fm.fileExists(atPath: mount.path) { try? tool("hdiutil", ["detach", mount.path]) }
+        }
+        DiskImageReader.recoverInterruptedReads(in: root)
+        XCTAssertFalse(fm.fileExists(atPath: abandoned.path))
+        XCTAssertFalse(fm.fileExists(atPath: mount.path))
+        XCTAssertTrue(fm.fileExists(atPath: active.path))
+        XCTAssertTrue(fm.fileExists(atPath: other.path))
+    }
+}
+
+extension PackLensTests {
+    func testSizeBreakdownAndDuplicateSavings() throws {
+        let data = Data(repeating: 4, count: (1 << 20) + 5)
+        var different = data
+        different[different.count - 1] = 5
+        let archive = try Archive(package("sizes.zip", files: [
+            "a/x.PNG": data, "a/y.png": data, "b/x.png": different, "z": data,
+            "ab/zero": Data(), "a/zero": Data()
+        ]))
+        let root = try SizeReport.build(.directory, archive: archive)
+        XCTAssertEqual(root.total, archive.fileSize)
+        XCTAssertEqual(root.rows.first?.id, "a")
+        XCTAssertEqual(root.rows.first?.count, 3)
+        XCTAssertEqual(root.rows.first?.bytes, data.count * 2)
+        let folder = try SizeReport.build(.directory, archive: archive, directory: "a")
+        XCTAssertEqual(folder.rows.map(\.id), ["a/x.PNG", "a/y.png", "a/zero"])
+        let types = try SizeReport.build(.types, archive: archive)
+        XCTAssertEqual(types.rows.map(\.count), [3, 3])
+        XCTAssertEqual(types.rows.first?.id, ".png")
+        let copies = try SizeReport.build(.duplicates, archive: archive)
+        XCTAssertEqual(copies.rows.count, 1)
+        XCTAssertEqual(copies.rows.first?.paths, ["a/x.PNG", "a/y.png", "z"])
+        XCTAssertEqual(copies.total, data.count * 2)
+    }
+
+    func testLargestFilesAndMapArea() throws {
+        let files = Dictionary(uniqueKeysWithValues: (0...105).map { ("file-\($0)", Data(count: $0)) })
+        let archive = try Archive(package("top.zip", files: files))
+        let top = try SizeReport.build(.largest, archive: archive)
+        XCTAssertEqual(top.total, archive.fileSize)
+        XCTAssertEqual(top.rows.count, 100)
+        XCTAssertEqual(top.rows.first?.bytes, 105)
+        XCTAssertEqual(top.rows.last?.bytes, 6)
+        let bounds = CGRect(x: 0, y: 0, width: 500, height: 200)
+        let frames = SizeMap.layout([7, 2, 1, 0], in: bounds)
+        for (index, frame) in frames.enumerated() {
+            XCTAssertEqual(frame.width * frame.height, [70000, 20000, 10000, 0][index], accuracy: 0.01)
+            for other in frames.prefix(index) { XCTAssertEqual(frame.intersection(other).width * frame.intersection(other).height, 0) }
+        }
+        XCTAssertEqual(SizeMap.layout([0], in: bounds), [.zero])
+    }
+
+    @MainActor
+    func testSizeChangesAndSelection() throws {
+        let old = try Archive(package("v1.zip", files: ["grow": Data(count: 1), "removed": Data(count: 8), "same": Data()]))
+        let new = try Archive(package("v2.zip", files: ["grow": Data(count: 4), "added": Data(count: 2), "same": Data()]))
+        let comparison = try PackageComparison(old: old, new: new)
+        let changes = try SizeReport.build(.changes, archive: new, comparison: comparison)
+        XCTAssertEqual(changes.rows.map(\.bytes), [-8, 3, 2])
+        XCTAssertEqual(changes.total, -3)
+        let level = ComparisonLevel(comparison)
+        level.query = "other"
+        level.reveal("same")
+        XCTAssertEqual(level.filter, .unchanged)
+        XCTAssertTrue(level.query.isEmpty)
+        level.reveal("removed")
+        XCTAssertNil(level.filter)
+        XCTAssertEqual(level.selection, "removed")
+    }
+}
+
+extension PackLensTests {
+    func testFullTextSearchFiltersAndPrivacy() throws {
+        let text = "header\r\n😀 foo.bar FOO.bar\rfooXbar\n"
+        let archive = try Archive(package("search.zip", files: [
+            "src/test.Swift": Data(text.utf8), "config.json": Data("foo.bar".utf8),
+            "binary.bin": Data([0]) + Data(text.utf8), "wrong.txt": Data([255]) + Data(text.utf8),
+            "private.txt": Data((text + "-----BEGIN PRIVATE KEY-----").utf8),
+            "certificate.pem": Data(text.utf8), "nested.zip": Data(text.utf8)
+        ]))
+        let query = PackageSearch(query: "foo.bar")
+        let all = try query.run(in: archive)
+        XCTAssertEqual(all.hits.map(\.line), [1, 2, 2])
+        XCTAssertEqual(all.hits.map(\.path), ["config.json", "src/test.Swift", "src/test.Swift"])
+        var filtered = PackageSearch(query: "foo.bar", extensions: "*.swift，.cs txt", caseSensitive: true)
+        XCTAssertEqual(try filtered.run(in: archive).hits.count, 1)
+        filtered.regex = true
+        filtered.query = #"^foo[A-Z]bar$"#
+        let match = try XCTUnwrap(filtered.run(in: archive).hits.first)
+        XCTAssertEqual(match.line, 3)
+        let context = try match.context(in: archive)
+        XCTAssertEqual((context.text as NSString).substring(with: context.selection), "fooXbar")
+        XCTAssertThrowsError(try PackageSearch(query: "[", regex: true).run(in: archive))
+        XCTAssertTrue(try PackageSearch(query: "^", regex: true).run(in: archive).hits.isEmpty)
+    }
+
+    func testFullTextSearchPastPreviewAndResultCap() throws {
+        let input = String(repeating: "one two three four\n", count: 60000) + "😀 命中目标\n"
+        let archive = try Archive(package("large.zip", files: ["logs.txt": Data(input.utf8)]))
+        let hit = try XCTUnwrap(PackageSearch(query: "命中目标").run(in: archive).hits.first)
+        XCTAssertEqual(hit.line, 60001)
+        let context = try hit.context(in: archive)
+        XCTAssertTrue(context.clipped)
+        XCTAssertGreaterThan(context.firstLine, 1)
+        XCTAssertEqual((context.text as NSString).substring(with: context.selection), "命中目标")
+        let preceding = (context.text as NSString).substring(to: context.selection.location)
+        XCTAssertEqual(context.firstLine + preceding.filter { $0 == "\n" }.count, hit.line)
+        let limited = try PackageSearch(query: "one").run(in: archive)
+        XCTAssertTrue(limited.limited)
+        XCTAssertEqual(limited.hits.count, PackageSearch.maxHits)
+    }
+
+    func testFullTextSearchUnityMetadata() throws {
+        let archive = try Archive(fixture("Assets/Example", asset: nil, folder: true))
+        let match = try XCTUnwrap(PackageSearch(query: "folderAsset", extensions: "meta").run(in: archive).hits.first)
+        XCTAssertTrue(match.metadata)
+        XCTAssertEqual(match.name, "Assets/Example.meta")
+        XCTAssertTrue(try PackageSearch(query: "folderAsset", extensions: "cs").run(in: archive).hits.isEmpty)
+    }
+
+    @MainActor
+    func testSearchResultNavigation() async throws {
+        let input = String(repeating: "let x = 1\n", count: 350) + "😀 sampleTarget()\nsecondTarget()\n"
+        let archive = try Archive(package("code.zip", files: ["Sources/Main.swift": Data(input.utf8)]))
+        let session = Session()
+        session.archive = archive
+        session.nodes = Node.tree(archive.entries)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 940, height: 540),
+                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = NSHostingView(rootView: Browser(session: session, open: {}))
+        window.contentView = host
+        window.layoutIfNeeded()
+        func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
+            if let found = view as? T, !view.isHidden { return found }
+            for child in view.subviews {
+                if let found = find(type, in: child) { return found }
+            }
+            return nil
+        }
+        session.focusSearch.send(true)
+        try await Task.sleep(for: .milliseconds(80))
+        XCTAssertTrue(session.searchingContents)
+        session.contentSearch = PackageSearch(query: #"\w+Target"#, extensions: "swift", regex: true)
+        for _ in 0..<100 {
+            window.layoutIfNeeded()
+            if find(NSTableView.self, in: host)?.numberOfRows == 2 { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let list = try XCTUnwrap(find(NSTableView.self, in: host))
+        XCTAssertEqual(list.numberOfRows, 2)
+        for (index, expected) in ["sampleTarget", "secondTarget"].enumerated() {
+            list.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+            for _ in 0..<100 {
+                window.layoutIfNeeded()
+                if let editor = find(FoldingTextView.self, in: host),
+                   (editor.string as NSString).substring(with: editor.selectedRange()) == expected { break }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertEqual(session.selection, "Sources/Main.swift")
+            XCTAssertTrue(session.expanded.contains("Sources"))
+            let text = try XCTUnwrap(find(FoldingTextView.self, in: host))
+            XCTAssertEqual((text.string as NSString).substring(with: text.selectedRange()), expected)
+            let ruler = try XCTUnwrap(text.enclosingScrollView?.verticalRulerView as? LineRuler)
+            XCTAssertTrue(ruler.labels(in: ruler.bounds).contains { $0.0 == 351 + index })
+        }
+        session.focusSearch.send(false)
+        try await Task.sleep(for: .milliseconds(80))
+        XCTAssertNil(session.hit)
+        XCTAssertFalse(session.searchingContents)
+    }
+}
+
+extension PackLensTests {
+    func testSearchCancellationAndMultiline() async throws {
+        let text = "first\nprefix\nline two\nline three\nlast"
+        let archive = try Archive(package("multiline.zip", files: ["src.md": Data(text.utf8)]))
+        let search = PackageSearch(query: #"line two\nline three|last"#, regex: true)
+        let hits = try search.run(in: archive).hits
+        XCTAssertEqual(hits.map(\.line), [3, 5])
+        XCTAssertEqual(hits.first?.match, "line two↵line three")
+        let work = Task.detached {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try search.run(in: archive)
+        }
+        do { _ = try await work.value; XCTFail("取消后不应返回结果") } catch is CancellationError {}
+    }
+}
+
+extension PackLensTests {
+    @MainActor
+    func testMenuSearchTransferAndArchiveSwitch() async throws {
+        let url = try package("log.zip", files: ["Raw/readme.md": Data("hello\nworld".utf8)])
+        let menu = MenuBar(settings: AppSettings()) { _ in }
+        let session = menu.session
+        session.load(url)
+        await session.operation?.value
+        let archive = try XCTUnwrap(session.archive)
+        let window = NSWindow()
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = NSHostingView(rootView: CompactArchiveBrowser(session: session, archive: archive) {
+            EmptyView()
+        }.frame(width: 820, height: 540))
+        window.contentView = host
+        window.layoutIfNeeded()
+        menu.perform(.fullText, in: window)
+        XCTAssertTrue(session.searchingContents)
+        session.contentSearch = PackageSearch(query: "world", extensions: "*.md")
+        session.selectHit(try XCTUnwrap(session.contentSearch.run(in: archive).hits.first))
+        let copy = session.copyForWindow()
+        menu.perform(.search, in: window)
+        XCTAssertFalse(session.searchingContents)
+        XCTAssertNil(session.hit)
+        XCTAssertTrue(copy.searchingContents)
+        XCTAssertEqual(copy.hit?.line, 2)
+        copy.load(url)
+        await copy.operation?.value
+        XCTAssertNil(copy.hit)
+        XCTAssertFalse(copy.searchingContents)
+        XCTAssertEqual(copy.contentSearch, PackageSearch())
     }
 }

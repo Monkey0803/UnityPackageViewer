@@ -1,0 +1,21 @@
+name: PackLens macOS
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate local test package
+        run: scripts/ci-fixture.sh
+      - name: Run tests
+        run: xcodebuild -scheme PackLens -derivedDataPath .build -destination 'platform=macOS,arch=arm64' test
+      - name: Verify and package local build
+        run: scripts/release.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PackLens-arm64-adhoc
+          path: .build/dist/
+          if-no-files-found: error

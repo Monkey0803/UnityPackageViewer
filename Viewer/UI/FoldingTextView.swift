@@ -4,19 +4,23 @@ final class FoldingTextView: NSTextView {
     private(set) var folds: JSONFolds?
     private var language = ""
     private var numbered = false
+    private var firstLine = 1
+    private var initialMatch: NSRange?
     private var finder: JSONFinder?
 
     func configure(_ pane: TextPane) {
         guard let scroll = enclosingScrollView else { return }
         let source = folds?.source ?? string
         guard source != pane.content || language != pane.language || numbered != pane.numbered ||
-                (folds != nil) != pane.folding else { return }
+                (folds != nil) != pane.folding || firstLine != pane.firstLine || initialMatch != pane.initialMatch else { return }
         if let finder {
             finder.engine.performAction(.hideFindInterface)
             self.finder = nil
         }
         language = pane.language
         numbered = pane.numbered
+        firstLine = pane.firstLine
+        initialMatch = pane.initialMatch
         folds = pane.folding ? JSONFolds(pane.content, lines: DocumentPreview.jsonLinesExtensions.contains(language)) : nil
         if numbered && scroll.verticalRulerView as? LineRuler == nil {
             scroll.verticalRulerView = LineRuler(scroll: scroll, text: self)
@@ -26,11 +30,18 @@ final class FoldingTextView: NSTextView {
         displayContent(pane.content)
         setSelectedRange(NSRange(location: 0, length: 0))
         scrollToBeginningOfDocument(nil)
+        if let initialMatch {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.initialMatch == initialMatch else { return }
+                self.enclosingScrollView?.layoutSubtreeIfNeeded()
+                self.revealMatch(initialMatch)
+            }
+        }
     }
 
     private func displayContent(_ content: String) {
         let ruler = enclosingScrollView?.verticalRulerView as? LineRuler
-        if numbered { ruler?.update(content, lineNumbers: folds?.lineNumbers ?? []) }
+        if numbered { ruler?.update(content, lineNumbers: folds?.lineNumbers ?? [], firstLine: firstLine) }
         textStorage?.setAttributedString(TextPane.styled(content, language: language, numbered: numbered))
         ruler?.needsDisplay = true
     }
@@ -67,6 +78,12 @@ final class FoldingTextView: NSTextView {
     var sourceSelection: NSRange { folds?.sourceRange(selectedRange()) ?? selectedRange() }
 
     func revealMatch(_ range: NSRange) {
+        if folds == nil {
+            guard NSMaxRange(range) <= (textStorage?.length ?? 0) else { return }
+            setSelectedRange(range)
+            scrollRangeToVisible(range)
+            return
+        }
         guard let current = folds, NSMaxRange(range) <= current.source.utf16.count else { return }
         if current.replacements.contains(where: { NSIntersectionRange($0.source, range).length > 0 }) {
             updateFolds { _ = $0.reveal(range) }

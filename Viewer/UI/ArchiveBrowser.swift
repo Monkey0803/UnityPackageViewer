@@ -4,7 +4,15 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class Session: ObservableObject {
-    @Published var archive: Archive?
+    @Published var archive: Archive? {
+        didSet {
+            #if !QUICK_LOOK
+            contentSearch = PackageSearch()
+            searchingContents = false
+            hit = nil
+            #endif
+        }
+    }
     @Published private(set) var signing: (url: URL, document: SigningDocument)?
     var source: URL? { signing?.url ?? archive?.source }
 
@@ -13,7 +21,16 @@ final class Session: ObservableObject {
         case signing(SigningDocument)
     }
     #if !QUICK_LOOK
-    let focusPathSearch = PassthroughSubject<Void, Never>()
+    let focusSearch = PassthroughSubject<Bool, Never>()
+    @Published var contentSearch = PackageSearch()
+    @Published var searchingContents = false
+    @Published var hit: SearchHit?
+
+    func selectHit(_ result: SearchHit) {
+        selectPath(result.path)
+        hit = result
+    }
+
     @Published var comparisons = [ComparisonLevel]()
     var comparison: PackageComparison? { comparisons.last?.comparison }
     #endif
@@ -54,6 +71,11 @@ final class Session: ObservableObject {
         copy.parents = parents
         copy.expanded = expanded
         copy.query = query
+        #if !QUICK_LOOK
+        copy.contentSearch = contentSearch
+        copy.searchingContents = searchingContents
+        copy.hit = hit
+        #endif
         return copy
     }
 
@@ -69,6 +91,14 @@ final class Session: ObservableObject {
     }
 
     func reveal(_ path: String) {
+        #if !QUICK_LOOK
+        searchingContents = false
+        hit = nil
+        #endif
+        selectPath(path)
+    }
+
+    private func selectPath(_ path: String) {
         query = ""
         selection = path
         var parent = path
@@ -85,9 +115,6 @@ final class Session: ObservableObject {
 
     func load(_ url: URL, nested: Resource? = nil) {
         guard busy == nil else { return }
-        #if !QUICK_LOOK
-        comparisons.removeAll()
-        #endif
         error = nil
         loadingStarted = .now
         loadingName = nested?.name ?? url.lastPathComponent
@@ -115,6 +142,7 @@ final class Session: ObservableObject {
                 } else {
                     parents.removeAll()
                     #if !QUICK_LOOK
+                    comparisons.removeAll()
                     NSDocumentController.shared.noteNewRecentDocumentURL(url)
                     #endif
                 }
@@ -194,6 +222,19 @@ struct ResourceDetail: View {
     let a: Archive
 
     var body: some View {
+        #if !QUICK_LOOK
+        if let hit = session.hit, hit.path == session.selection {
+            SearchSource(archive: a, hit: hit) {
+                session.hit = nil
+                session.searchingContents = false
+            }.id(hit.id)
+        } else { detail }
+        #else
+        detail
+        #endif
+    }
+
+    @ViewBuilder private var detail: some View {
         if let path = session.selection, let item = a.entries.first(where: { $0.path == path }) {
             Inspector(archive: a, item: item, reveal: session.reveal).id(item.id)
         } else if let path = session.selection {
@@ -306,8 +347,6 @@ struct CompactArchiveBrowser<Footer: View>: View {
     @ObservedObject var session: Session
     let archive: Archive
     var showsDetail = true
-    var allowsTyping = true
-    @FocusState private var searching: Bool
     @State private var listing = ResourceListing.tree
     var entering = false
     var detailAnimation: Animation?
@@ -318,24 +357,21 @@ struct CompactArchiveBrowser<Footer: View>: View {
             ArchiveTrail(session: session)
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
-                    if allowsTyping {
-                        PathSearchField(query: $session.query, searching: $searching)
-                            #if !QUICK_LOOK
-                            .onReceive(session.focusPathSearch) { searching = true }
-                            #endif
-                    } else {
-                        Picker("显示内容", selection: $listing) {
-                            ForEach(ResourceListing.allCases, id: \.self) { mode in
-                                Text(mode.rawValue).tag(mode)
-                            }
-                        }.labelsHidden().pickerStyle(.segmented).padding(10)
-                    }
+                    #if !QUICK_LOOK
+                    ArchiveSidebar(session: session, archive: archive)
+                    #else
+                    Picker("显示内容", selection: $listing) {
+                        ForEach(ResourceListing.allCases, id: \.self) { mode in
+                            Text(mode.rawValue).tag(mode)
+                        }
+                    }.labelsHidden().pickerStyle(.segmented).padding(10)
                     if listing == .archives && !archive.entries.contains(where: { listing.includes($0, query: "") }) {
                         Text("没有嵌套归档").foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
                         ResourceList(session: session, a: archive, listing: listing)
                     }
+                    #endif
                 }.frame(width: showsDetail ? 236 : nil)
                 if showsDetail {
                     Divider()

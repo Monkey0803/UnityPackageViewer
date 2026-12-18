@@ -23,6 +23,11 @@ struct Resource: Identifiable, Sendable {
 }
 
 final class Archive: Sendable {
+    static func temporaryURL() -> URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("PackLens-cache-\(getpid())-\(UUID().uuidString)")
+    }
+
     static let maxEntries = 100_000
     let format: ArchiveFormat
     let packageSize: Int
@@ -58,7 +63,7 @@ final class Archive: Sendable {
         self.source = parent?.source ?? source
         displayName = source.lastPathComponent
         depth = (parent?.depth ?? -1) + 1
-        let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let cache = Archive.temporaryURL()
         do {
             let ordinary: [Resource]?
             if kind == .unitypackage {
@@ -94,7 +99,7 @@ final class Archive: Sendable {
             throw ViewerError("无法打开此归档")
         }
         let fm = FileManager.default
-        let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let dir = Archive.temporaryURL()
         try fm.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? fm.removeItem(at: dir) }
         let file = dir.appendingPathComponent(item.name)
@@ -233,12 +238,17 @@ final class Archive: Sendable {
         var paths = Set<String>()
         var files = Set<String>()
         for entry in result {
-            let key = entry.path.lowercased()
+            // Android resource shrinking can produce both res/a.png and res/A.png.
+            let key = entry.path
             guard paths.insert(key).inserted else { throw ViewerError("包内存在重复路径") }
-            if !entry.folder { files.insert(key) }
+            if !entry.folder { files.insert(key.lowercased()) }
         }
-        for key in paths {
+        for folder in result where folder.folder && files.contains(folder.path.lowercased()) {
+            throw ViewerError("文件和目录路径冲突")
+        }
+        for path in paths {
             try Task.checkCancellation()
+            let key = path.lowercased()
             for i in key.indices where key[i] == "/" {
                 guard !files.contains(String(key[..<i])) else { throw ViewerError("文件和目录路径冲突") }
             }

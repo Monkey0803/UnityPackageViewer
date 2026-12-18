@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct BrowserActions {
     let search: @MainActor () -> Void
+    var fullText: (@MainActor () -> Void)?
     let path: String?
     let enter: (@MainActor () -> Void)?
 }
@@ -84,23 +85,21 @@ struct Browser: View {
     @ObservedObject var session: Session
     let open: () -> Void
     @State private var hovering = false
+    @State private var showingSize = false
     @State private var columns = NavigationSplitViewVisibility.all
-    @FocusState private var searching: Bool
+    private func focusSearch(_ contents: Bool) {
+        if columns == .detailOnly {
+            withAnimation(.default, completionCriteria: .removed) {
+                columns = .all
+            } completion: { session.focusSearch.send(contents) }
+        } else { session.focusSearch.send(contents) }
+    }
 
     private var archiveActions: BrowserActions {
         var enter: (@MainActor () -> Void)?
         if let path = session.selectedArchivePath { enter = { session.enter(path) } }
-        return BrowserActions(search: {
-            if columns == .detailOnly {
-                withAnimation(.default, completionCriteria: .removed) {
-                    columns = .all
-                } completion: {
-                    searching = true
-                }
-            } else {
-                searching = true
-            }
-        }, path: session.selection, enter: enter)
+        return BrowserActions(search: { focusSearch(false) }, fullText: { focusSearch(true) },
+                              path: session.selection, enter: enter)
     }
 
     var body: some View {
@@ -113,10 +112,7 @@ struct Browser: View {
             } else if let a = session.archive {
                 ArchiveTrail(session: session)
                 NavigationSplitView(columnVisibility: $columns) {
-                    VStack(spacing: 0) {
-                        PathSearchField(query: $session.query, searching: $searching)
-                        ResourceList(session: session, a: a, export: session.export)
-                    }
+                    ArchiveSidebar(session: session, archive: a, export: session.export)
                     .frame(minWidth: 250, idealWidth: 300, maxWidth: 460)
                     .navigationSplitViewColumnWidth(min: 250, ideal: 300, max: 460)
                 } detail: {
@@ -148,6 +144,13 @@ struct Browser: View {
         .frame(minWidth: 730,minHeight: 440)
         .background { InitialWindowFocus().allowsHitTesting(false) }
         .toolbar {
+            ToolbarItem {
+                if session.comparison != nil || session.archive != nil {
+                    Button { showingSize = true } label: {
+                        Label("体积分析", systemImage: "chart.pie")
+                    }.help("分析当前层包体积")
+                }
+            }
             ToolbarItem(placement: .navigation) {
                 Button(action: open) { Label("打开", systemImage: "folder").shortcutHint(.open) }.help("打开文件")
             }
@@ -166,6 +169,14 @@ struct Browser: View {
             }
         }
         .disabled(session.busy != nil)
+        .sheet(isPresented: $showingSize) {
+            if let archive = session.comparison?.new ?? session.archive {
+                PackageSizeView(archive: archive, comparison: session.comparison) { path in
+                    if let level = session.comparisons.last { level.reveal(path) }
+                    else { session.reveal(path) }
+                }
+            }
+        }
         .overlay {
             if hovering { RoundedRectangle(cornerRadius: 14).stroke(.tint,lineWidth: 3).padding(8).allowsHitTesting(false) }
             if let title = session.busy {

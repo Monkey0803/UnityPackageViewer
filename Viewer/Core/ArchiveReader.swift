@@ -151,7 +151,7 @@ enum ArchiveReader {
             if folder {
                 index.append(path)
             } else if kind == .xar && ["Payload", "Scripts"].contains((path as NSString).lastPathComponent) {
-                let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                let temp = Archive.temporaryURL()
                 let file = try Archive.createCache(temp)
                 defer { try? file.close(); try? FileManager.default.removeItem(at: temp) }
                 _ = try stream(reader, to: file, buffer: &buffer, limit: index.limit - index.offset)

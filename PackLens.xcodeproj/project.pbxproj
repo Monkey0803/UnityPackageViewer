@@ -62,9 +62,17 @@
 		BEAD179CB89261210CC0EC34 /* QuickPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEAD191CD7A1C01D72395E7A /* QuickPreview.swift */; };
 		BEAD27392FF46ABE434F683E /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEAD291CD7A1C01D72395E7A /* AppSettings.swift */; };
 		BEAD279CB89261210CC0EC34 /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEAD291CD7A1C01D72395E7A /* AppSettings.swift */; };
+		C06D07392FF46ABE434F683E /* PackageSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = C06D091CD7A1C01D72395E7A /* PackageSearch.swift */; };
+		C05D07392FF46ABE434F683E /* PackageSize.swift in Sources */ = {isa = PBXBuildFile; fileRef = C05D091CD7A1C01D72395E7A /* PackageSize.swift */; };
 		C04D07392FF46ABE434F683E /* PackageComparison.swift in Sources */ = {isa = PBXBuildFile; fileRef = C04D091CD7A1C01D72395E7A /* PackageComparison.swift */; };
+		C06D079CB89261210CC0EC34 /* PackageSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = C06D091CD7A1C01D72395E7A /* PackageSearch.swift */; };
+		C05D079CB89261210CC0EC34 /* PackageSize.swift in Sources */ = {isa = PBXBuildFile; fileRef = C05D091CD7A1C01D72395E7A /* PackageSize.swift */; };
 		C04D079CB89261210CC0EC34 /* PackageComparison.swift in Sources */ = {isa = PBXBuildFile; fileRef = C04D091CD7A1C01D72395E7A /* PackageComparison.swift */; };
+		C06D17392FF46ABE434F683E /* PackageSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C06D191CD7A1C01D72395E7A /* PackageSearchView.swift */; };
+		C05D17392FF46ABE434F683E /* PackageSizeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C05D191CD7A1C01D72395E7A /* PackageSizeView.swift */; };
 		C04D17392FF46ABE434F683E /* ComparisonView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C04D191CD7A1C01D72395E7A /* ComparisonView.swift */; };
+		C06D179CB89261210CC0EC34 /* PackageSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C06D191CD7A1C01D72395E7A /* PackageSearchView.swift */; };
+		C05D179CB89261210CC0EC34 /* PackageSizeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C05D191CD7A1C01D72395E7A /* PackageSizeView.swift */; };
 		C04D179CB89261210CC0EC34 /* ComparisonView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C04D191CD7A1C01D72395E7A /* ComparisonView.swift */; };
 		C9C046356749EE766018295A /* PackLensQuickLook.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 89DC61AA5D4D19BA62F9E03F /* PackLensQuickLook.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		CC68DB12152240EDF11F22C9 /* Inspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 236A6C39F6948F26CE41B269 /* Inspector.swift */; };
@@ -141,7 +149,11 @@
 		BEAD091CD7A1C01D72395E7A /* MenuBar.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = MenuBar.swift; path = Viewer/UI/MenuBar.swift; sourceTree = "<group>"; };
 		BEAD191CD7A1C01D72395E7A /* QuickPreview.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = QuickPreview.swift; path = Viewer/UI/QuickPreview.swift; sourceTree = "<group>"; };
 		BEAD291CD7A1C01D72395E7A /* AppSettings.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = AppSettings.swift; path = Viewer/UI/AppSettings.swift; sourceTree = "<group>"; };
+		C06D091CD7A1C01D72395E7A /* PackageSearch.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PackageSearch.swift; path = Viewer/Core/PackageSearch.swift; sourceTree = "<group>"; };
+		C05D091CD7A1C01D72395E7A /* PackageSize.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PackageSize.swift; path = Viewer/Core/PackageSize.swift; sourceTree = "<group>"; };
 		C04D091CD7A1C01D72395E7A /* PackageComparison.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PackageComparison.swift; path = Viewer/Core/PackageComparison.swift; sourceTree = "<group>"; };
+		C06D191CD7A1C01D72395E7A /* PackageSearchView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PackageSearchView.swift; path = Viewer/UI/PackageSearchView.swift; sourceTree = "<group>"; };
+		C05D191CD7A1C01D72395E7A /* PackageSizeView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PackageSizeView.swift; path = Viewer/UI/PackageSizeView.swift; sourceTree = "<group>"; };
 		C04D191CD7A1C01D72395E7A /* ComparisonView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ComparisonView.swift; path = Viewer/UI/ComparisonView.swift; sourceTree = "<group>"; };
 		CAD31F09411C1E260A1B98F2 /* PackageDrop.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PackageDrop.swift; path = Viewer/Core/PackageDrop.swift; sourceTree = "<group>"; };
 		D1569938B5E1B206F2210993 /* DiskImageReader.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = DiskImageReader.swift; path = Viewer/Core/DiskImageReader.swift; sourceTree = "<group>"; };
@@ -205,7 +217,11 @@
 			isa = PBXGroup;
 			children = (
 				10F7C91CD7A1C01D72395E7A /* Browser.swift */,
+				C06D191CD7A1C01D72395E7A /* PackageSearchView.swift */,
+				C05D191CD7A1C01D72395E7A /* PackageSizeView.swift */,
 				C04D191CD7A1C01D72395E7A /* ComparisonView.swift */,
+				C06D091CD7A1C01D72395E7A /* PackageSearch.swift */,
+				C05D091CD7A1C01D72395E7A /* PackageSize.swift */,
 				C04D091CD7A1C01D72395E7A /* PackageComparison.swift */,
 				BEAD291CD7A1C01D72395E7A /* AppSettings.swift */,
 				BEAD191CD7A1C01D72395E7A /* QuickPreview.swift */,
@@ -453,7 +469,11 @@
 				3CC1778424C6D5FDE1F81B49 /* PackageDrop.swift in Sources */,
 				5AB7ED988ECF6264D63ED31B /* WindowDropTests.swift in Sources */,
 				9650179CB89261210CC0EC34 /* Browser.swift in Sources */,
+				C06D179CB89261210CC0EC34 /* PackageSearchView.swift in Sources */,
+				C05D179CB89261210CC0EC34 /* PackageSizeView.swift in Sources */,
 				C04D179CB89261210CC0EC34 /* ComparisonView.swift in Sources */,
+				C06D079CB89261210CC0EC34 /* PackageSearch.swift in Sources */,
+				C05D079CB89261210CC0EC34 /* PackageSize.swift in Sources */,
 				C04D079CB89261210CC0EC34 /* PackageComparison.swift in Sources */,
 				BEAD279CB89261210CC0EC34 /* AppSettings.swift in Sources */,
 				BEAD179CB89261210CC0EC34 /* QuickPreview.swift in Sources */,
@@ -486,7 +506,11 @@
 				4AD43B35A349D8EB5004D517 /* Preview.swift in Sources */,
 				BC068D06F262F082D7EAA673 /* Tree.swift in Sources */,
 				7BC3E7392FF46ABE434F683E /* Browser.swift in Sources */,
+				C06D17392FF46ABE434F683E /* PackageSearchView.swift in Sources */,
+				C05D17392FF46ABE434F683E /* PackageSizeView.swift in Sources */,
 				C04D17392FF46ABE434F683E /* ComparisonView.swift in Sources */,
+				C06D07392FF46ABE434F683E /* PackageSearch.swift in Sources */,
+				C05D07392FF46ABE434F683E /* PackageSize.swift in Sources */,
 				C04D07392FF46ABE434F683E /* PackageComparison.swift in Sources */,
 				BEAD27392FF46ABE434F683E /* AppSettings.swift in Sources */,
 				BEAD17392FF46ABE434F683E /* QuickPreview.swift in Sources */,
@@ -528,7 +552,7 @@
 			buildSettings = {
 				ARCHS = arm64;
 				CODE_SIGN_IDENTITY = "-";
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 3;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
@@ -613,7 +637,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "-";
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 3;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Viewer/Info.plist;
@@ -642,7 +666,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "-";
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 3;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Viewer/Info.plist;
@@ -671,7 +695,7 @@
 				CODE_SIGN_ENTITLEMENTS = QuickLook/QuickLook.entitlements;
 				CODE_SIGN_IDENTITY = "-";
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 3;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = QuickLook/Info.plist;
@@ -700,7 +724,7 @@
 				CODE_SIGN_ENTITLEMENTS = QuickLook/QuickLook.entitlements;
 				CODE_SIGN_IDENTITY = "-";
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 3;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = QuickLook/Info.plist;
@@ -726,7 +750,7 @@
 			buildSettings = {
 				ARCHS = arm64;
 				CODE_SIGN_IDENTITY = "-";
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 3;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;

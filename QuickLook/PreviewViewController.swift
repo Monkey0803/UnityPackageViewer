@@ -89,7 +89,7 @@ private struct FinderPreview: View {
                 // Finder also hosts the extension in its narrow preview pane.
                 GeometryReader { geometry in
                     CompactArchiveBrowser(session: session, archive: archive,
-                                          showsDetail: geometry.size.width >= 620, allowsTyping: false) { EmptyView() }
+                                          showsDetail: geometry.size.width >= 620) { EmptyView() }
                         .id(ObjectIdentifier(archive))
                 }
             } else if let error = session.error {

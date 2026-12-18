@@ -97,6 +97,13 @@ final class ComparisonLevel: ObservableObject {
     @Published var query = ""
     @Published var selection: String?
 
+    func reveal(_ path: String) {
+        guard let target = comparison.files.first(where: { $0.id == path }) else { return }
+        query = ""
+        filter = target.kind == .unchanged ? .unchanged : nil
+        selection = path
+    }
+
     init(_ value: PackageComparison) {
         comparison = value
         selection = value.files.first { $0.kind != .unchanged }?.id
@@ -177,10 +184,7 @@ struct ComparisonView: View {
                 Divider()
                 if let file = selected {
                     ComparisonDetail(comparison: comparison, file: file) { path in
-                        guard let target = comparison.files.first(where: { $0.id == path }) else { return }
-                        level.query = ""
-                        level.filter = target.kind == .unchanged ? .unchanged : nil
-                        level.selection = path
+                        level.reveal(path)
                     }.id(file.id)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .environmentObject(session)

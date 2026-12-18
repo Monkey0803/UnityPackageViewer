@@ -6,6 +6,54 @@ enum DiskImageReader {
     private static let hdi = "/usr/bin/hdiutil"
     private static let invalid = ViewerError("DMG 损坏或无法只读挂载")
 
+    // Recover only our own dead processes' scratch files and private read-only mounts.
+    // Never force an eject or recursively delete a directory during recovery.
+    static func recoverInterruptedReads(in directory: URL = FileManager.default.temporaryDirectory) {
+        let fm = FileManager.default
+        guard let canonical = realpath(directory.path, nil) else { return }
+        defer { free(canonical) }
+        let root = URL(fileURLWithPath: String(cString: canonical), isDirectory: true)
+        var parent = stat()
+        guard lstat(root.path, &parent) == 0 else { return }
+        guard let names = try? fm.contentsOfDirectory(atPath: root.path) else { return }
+        var mounts = Set<String>()
+        for name in names where name.hasPrefix("PackLens-") {
+            let parts = name.split(separator: "-", maxSplits: 3, omittingEmptySubsequences: false)
+            guard parts.count == 4, let pid = pid_t(parts[2]), pid > 0,
+                  UUID(uuidString: String(parts[3])) != nil,
+                  kill(pid, 0) == -1, errno == ESRCH else { continue }
+            let url = root.appendingPathComponent(name, isDirectory: false)
+            if parts[1] == "DMG" {
+                if rmdir(url.path) != 0 { mounts.insert(url.path) }
+            } else if parts[1] == "cache" {
+                var info = stat()
+                guard lstat(url.path, &info) == 0, info.st_uid == getuid(), info.st_dev == parent.st_dev else { continue }
+                if info.st_mode & S_IFMT == S_IFREG {
+                    unlink(url.path)
+                } else if info.st_mode & S_IFMT == S_IFDIR,
+                          let children = try? fm.contentsOfDirectory(atPath: url.path), children.count <= 1 {
+                    if let file = children.first, ArchiveFormat.detect(file) != nil {
+                        unlink(url.appendingPathComponent(file, isDirectory: false).path)
+                    }
+                    rmdir(url.path)
+                }
+            }
+        }
+        guard !mounts.isEmpty,
+              let images = try? plist(hdi, ["info", "-plist"])["images"] as? [[String: Any]] else { return }
+        for image in images {
+            guard image["owner-uid"] as? UInt32 == getuid(), image["writeable"] as? Bool == false,
+                  let entities = image["system-entities"] as? [[String: Any]] else { continue }
+            let paths = entities.compactMap { $0["mount-point"] as? String }
+            guard let first = paths.first,
+                  let base = mounts.first(where: { path in
+                      paths.allSatisfy { $0 == path || ($0 as NSString).deletingLastPathComponent == path }
+                  }), (try? run(hdi, ["detach", first]).0) == 0 else { continue }
+            for path in paths where path != base { rmdir(path) }
+            rmdir(base)
+        }
+    }
+
     private static func run(_ tool: String, _ arguments: [String]) throws -> (Int32, Data) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: tool)

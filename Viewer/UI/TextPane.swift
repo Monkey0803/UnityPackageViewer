@@ -5,6 +5,8 @@ struct TextPane: NSViewRepresentable {
     var language = ""
     var numbered = true
     var folding = false
+    var firstLine = 1
+    var initialMatch: NSRange?
 
     static func rules(_ language: String) -> [(String, NSColor)] {
         let strings = (#""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'"#, NSColor.systemRed)
@@ -115,6 +117,7 @@ struct TextPane: NSViewRepresentable {
 final class LineRuler: NSRulerView {
     private let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
     private var starts = [0]
+    private var firstLine = 1
     private let padding: CGFloat = 8
     private var lineNumbers = [Int]()
     private var foldWidth: CGFloat = 0
@@ -133,12 +136,13 @@ final class LineRuler: NSRulerView {
 
     @objc private func viewportChanged() { needsDisplay = true }
 
-    func update(_ content: String, lineNumbers: [Int] = []) {
+    func update(_ content: String, lineNumbers: [Int] = [], firstLine: Int = 1) {
+        self.firstLine = firstLine
         self.lineNumbers = lineNumbers
         foldWidth = editor?.folds?.regions.isEmpty == false ? 18 : 0
         starts = [0]
         for (offset, ch) in content.utf16.enumerated() where ch == 10 { starts.append(offset + 1) }
-        let width = ("\(editor?.folds?.lineCount ?? starts.count)" as NSString).size(withAttributes: [.font: font]).width
+        let width = ("\(editor?.folds?.lineCount ?? (firstLine + starts.count - 1))" as NSString).size(withAttributes: [.font: font]).width
         ruleThickness = max(36, ceil(width) + 2 * padding) + foldWidth
         needsDisplay = true
     }
@@ -235,7 +239,7 @@ final class LineRuler: NSRulerView {
             }
             let frame = convert(line.offsetBy(dx: origin.x, dy: origin.y), from: text)
             guard frame.maxY > area.minY, frame.minY < area.maxY else { continue }
-            result.append((lineNumbers.isEmpty ? index + 1 : lineNumbers[index], NSRect(x: bounds.minX, y: frame.minY,
+            result.append((lineNumbers.isEmpty ? index + firstLine : lineNumbers[index], NSRect(x: bounds.minX, y: frame.minY,
                                            width: bounds.width - padding - foldWidth, height: frame.height)))
         }
         return result

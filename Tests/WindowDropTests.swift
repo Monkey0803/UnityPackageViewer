@@ -168,6 +168,7 @@ extension WindowDropTests {
     for (window, session, appearance) in [(left, first, NSAppearance.Name.aqua),
                                          (right, second, NSAppearance.Name.darkAqua)] {
       window.appearance = NSAppearance(named: appearance)
+      window.setContentSize(NSSize(width: 730, height: 440))
       let host = NSHostingView(rootView: Browser(session: session, open: {}))
       window.contentView = host
       session.load(sample)

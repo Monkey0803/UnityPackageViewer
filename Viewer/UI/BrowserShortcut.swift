@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum BrowserShortcut: CaseIterable {
-    case open, compare, search, find, copyPath, back, enter, exportSelection, exportAll, cancel
+    case open, compare, search, fullText, find, copyPath, back, enter, exportSelection, exportAll, cancel
     case openInWindow, closeFile
 
     var binding: KeyboardShortcut {
@@ -9,6 +9,7 @@ enum BrowserShortcut: CaseIterable {
         case .open: KeyboardShortcut("o")
         case .compare: KeyboardShortcut("d", modifiers: [.shift, .command])
         case .search: KeyboardShortcut("f", modifiers: [.shift, .command])
+        case .fullText: KeyboardShortcut("f", modifiers: [.option, .command])
         case .find: KeyboardShortcut("f")
         case .copyPath: KeyboardShortcut("c", modifiers: [.option, .command])
         case .back: KeyboardShortcut("[")

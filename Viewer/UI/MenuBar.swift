@@ -191,7 +191,7 @@ final class MenuBar: NSObject, NSPopoverDelegate {
         switch action {
         case .closeFile: reset()
         case .openInWindow: presentWindow(session)
-        case .search: session.focusPathSearch.send()
+        case .search, .fullText: session.focusSearch.send(action == .fullText)
         case .find: DocumentFind.show(in: window)
         case .copyPath:
             if let path = session.selection { copyText(path) }

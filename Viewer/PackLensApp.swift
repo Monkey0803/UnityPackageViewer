@@ -55,6 +55,9 @@ struct PackLensApp: App {
                 Button("搜索路径") { actions?.search() }
                     .keyboardShortcut(BrowserShortcut.search.binding)
                     .disabled(active?.busy != nil || actions == nil)
+                Button("包内全文搜索") { actions?.fullText?() }
+                    .keyboardShortcut(BrowserShortcut.fullText.binding)
+                    .disabled(active?.busy != nil || actions?.fullText == nil)
                 Button("复制原始路径") {
                     if let path = actions?.path { copyText(path) }
                 }
@@ -137,6 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Task.detached(priority: .utility) { DiskImageReader.recoverInterruptedReads() }
         let event = NSAppleEventManager.shared().currentAppleEvent
         guard event?.eventID == kAEOpenApplication,
               event?.paramDescriptor(forKeyword: keyAELaunchedAsLogInItem) != nil else { return }
