@@ -23,7 +23,7 @@ final class PreviewViewController: NSViewController, QLPreviewingController {
 
     func preparePreviewOfFile(at url: URL) async throws {
         cancelPreview()
-        guard url.isFileURL, ArchiveFormat.detect(url.lastPathComponent) != nil else {
+        guard ViewerFile.accepts(url) else {
             throw CocoaError(.fileReadUnsupportedScheme)
         }
         let next = Session(limit: 1 << 30)
@@ -51,7 +51,9 @@ private struct FinderPreview: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let archive = session.archive {
+            if let signing = session.signing {
+                SigningView(document: signing.document).id(signing.document.id)
+            } else if let archive = session.archive {
                 if let error = session.error {
                     HStack {
                         Label(error, systemImage: "exclamationmark.triangle")

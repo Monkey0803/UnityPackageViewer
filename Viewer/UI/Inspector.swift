@@ -176,6 +176,10 @@ struct Inspector: View {
 
     @ViewBuilder private var content: some View {
         switch preview {
+        case .signing(let document):
+            SigningView(document: document, showName: false).id(document.id)
+        case .restricted(let message):
+            ContentUnavailableView("无法预览", systemImage: "lock.doc", description: Text(message))
         case .image(let image, _, _):
             GeometryReader { area in
                 ScrollView([.horizontal, .vertical]) {

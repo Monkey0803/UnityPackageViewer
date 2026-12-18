@@ -54,6 +54,23 @@
 				<string>com.apple.itunes.ipa</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Profiles and Certificates</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>$(PACKAGE_HANDLER_RANK)</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>local.unitypackageviewer.p7b</string>
+				<string>com.apple.mobileprovision</string>
+				<string>com.apple.provisionprofile</string>
+				<string>public.x509-certificate</string>
+				<string>public.x509-printable-encoded-archive</string>
+				<string>com.apple.configurator.certificate</string>
+			</array>
+		</dict>
 	</array>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
@@ -63,6 +80,19 @@
 	</array>
 	<key>UTImportedTypeDeclarations</key>
 	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>local.unitypackageviewer.p7b</string>
+			<key>UTTypeDescription</key>
+			<string>PKCS #7</string>
+			<key>UTTypeConformsTo</key>
+			<array><string>public.data</string></array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array><string>p7b</string></array>
+			</dict>
+		</dict>
 		<dict>
 			<key>UTTypeConformsTo</key>
 			<array>

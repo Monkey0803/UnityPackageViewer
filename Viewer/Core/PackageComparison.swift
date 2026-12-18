@@ -71,6 +71,7 @@ struct PackageComparison: Sendable {
             guard let slice = metadata ? item?.meta : item?.asset else { return [] }
             guard slice.size <= 1 << 20 else { throw ViewerError("文件超过 1 MiB，请切换版本预览") }
             let data = archive.read(slice)
+            if SigningDocument.containsPrivateKey(data) { throw SigningDocument.privateKey }
             guard !data.contains(where: { $0 < 32 && ![9, 10, 12, 13].contains($0) }),
                   let text = String(data: data, encoding: .utf8) else {
                 throw ViewerError("二进制或非 UTF-8 文件，请切换版本预览")

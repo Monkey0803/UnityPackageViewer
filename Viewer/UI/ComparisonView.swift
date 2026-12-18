@@ -33,7 +33,7 @@ extension Session {
                         do { self?.compare(url, try second.get()) }
                         catch { self?.error = error.localizedDescription }
                     }
-                } else if let base = self.comparison?.old {
+                } else if let base = self.comparison?.old, !SigningDocument.supports(url.lastPathComponent) {
                     self.compare { try PackageComparison(old: base, new: Archive(url)) }
                 } else { self.load(url) }
             } catch { self.error = error.localizedDescription }
@@ -41,6 +41,10 @@ extension Session {
     }
 
     func compare(_ old: URL, _ new: URL) {
+        guard !SigningDocument.supports(old.lastPathComponent), !SigningDocument.supports(new.lastPathComponent) else {
+            error = "双包对比仅支持归档，请单独打开签名文件"
+            return
+        }
         compare { try PackageComparison(old: Archive(old), new: Archive(new)) }
     }
 

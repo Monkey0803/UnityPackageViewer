@@ -1,6 +1,15 @@
 import Foundation
 import UniformTypeIdentifiers
 
+enum ViewerFile {
+    static var types: [UTType] { ArchiveFormat.types + SigningDocument.types }
+
+    static func accepts(_ url: URL) -> Bool {
+        url.isFileURL && !url.hasDirectoryPath && (ArchiveFormat.detect(url.lastPathComponent) != nil ||
+            SigningDocument.supports(url.lastPathComponent))
+    }
+}
+
 enum ArchiveFormat: String, CaseIterable, Sendable {
     case unitypackage, tar, tgz, zip, aar, jar, apk, aab, ipa
 

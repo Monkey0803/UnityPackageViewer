@@ -108,6 +108,8 @@ struct Browser: View {
             if let level = session.comparisons.last {
                 ComparisonView(session: session, level: level)
                     .id(ObjectIdentifier(level))
+            } else if let signing = session.signing {
+                SigningView(document: signing.document).id(signing.document.id)
             } else if let a = session.archive {
                 ArchiveTrail(session: session)
                 NavigationSplitView(columnVisibility: $columns) {
@@ -135,7 +137,7 @@ struct Browser: View {
                 VStack(spacing: 14) {
                     PackLensLogo(size: 110)
                     Text("PackLens").font(.largeTitle.bold())
-                    Text("包镜 · 拖入开发包或压缩包").foregroundStyle(.secondary)
+                    Text("包镜 · 拖入开发包、归档、签名描述文件或证书").foregroundStyle(.secondary)
                     Button(action: open) { Text("打开文件…").shortcutHint(.open) }
                         .buttonStyle(.borderedProminent).controlSize(.large).padding(.top,10)
                     Button { session.chooseComparison() } label: { Text("对比两个包…").shortcutHint(.compare) }
@@ -197,7 +199,7 @@ struct Browser: View {
 @MainActor
 func choosePackage(_ action: (URL) -> Void) {
     let panel = NSOpenPanel()
-    panel.allowedContentTypes = ArchiveFormat.types
+    panel.allowedContentTypes = ViewerFile.types
     if panel.runModal() == .OK, let url = panel.url { action(url) }
 }
 

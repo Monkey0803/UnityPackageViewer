@@ -16,6 +16,8 @@
 		1D8A0F617F8A7B346E7BA7F0 /* PackLensTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B4AB9E019C4CAF37CC4D0DC /* PackLensTests.swift */; };
 		24A07B8465B307DB81FFFFC9 /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = 86D1F5ADFD7C6461E7CD5565 /* AppIcon.icns */; };
 		2F1402B395EFB4D9FA62C8F7 /* ArchiveReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79589938B5E1B206F2210993 /* ArchiveReader.swift */; };
+		CE0402B395EFB4D9FA62C8F7 /* SigningDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE089938B5E1B206F2210993 /* SigningDocument.swift */; };
+		CE1402B395EFB4D9FA62C8F7 /* SigningView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE189938B5E1B206F2210993 /* SigningView.swift */; };
 		3CC1778424C6D5FDE1F81B49 /* PackageDrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAD31F09411C1E260A1B98F2 /* PackageDrop.swift */; };
 		40A202987748CB9A01BBD600 /* Inspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 236A6C39F6948F26CE41B269 /* Inspector.swift */; };
 		4AD43B35A349D8EB5004D517 /* Preview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 988456D4C22AEDD3BEEA53AE /* Preview.swift */; };
@@ -29,6 +31,8 @@
 		60B69B76020602D3249D0685 /* DocumentPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC48DF21B49EC555AD6D1F48 /* DocumentPreview.swift */; };
 		62D012BBB28B48056F2463B7 /* PropertyTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAC06F0EF492C186EEAD6FDD /* PropertyTable.swift */; };
 		684EEDC9CB236C25973F8BB0 /* ArchiveReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79589938B5E1B206F2210993 /* ArchiveReader.swift */; };
+		CE0EEDC9CB236C25973F8BB0 /* SigningDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE089938B5E1B206F2210993 /* SigningDocument.swift */; };
+		CE1EEDC9CB236C25973F8BB0 /* SigningView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE189938B5E1B206F2210993 /* SigningView.swift */; };
 		68B73183234929431B25FF15 /* Analysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F4F71EC4E5687DB9DD1F0A8 /* Analysis.swift */; };
 		6959807E762557A85000D258 /* DocumentPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC48DF21B49EC555AD6D1F48 /* DocumentPreview.swift */; };
 		6D92A673A431FB9ADC66A28C /* JSONFolds.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81333A8739981AA511776D87 /* JSONFolds.swift */; };
@@ -66,6 +70,8 @@
 		CC68DB12152240EDF11F22C9 /* Inspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 236A6C39F6948F26CE41B269 /* Inspector.swift */; };
 		CC8A7D41E34ABF5CCADD1EA3 /* Export.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09FBF75BE82BD9243D0DFA69 /* Export.swift */; };
 		D6AB8FFE7E8BDD7E444D824C /* ArchiveReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79589938B5E1B206F2210993 /* ArchiveReader.swift */; };
+		CE0B8FFE7E8BDD7E444D824C /* SigningDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE089938B5E1B206F2210993 /* SigningDocument.swift */; };
+		CE1B8FFE7E8BDD7E444D824C /* SigningView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE189938B5E1B206F2210993 /* SigningView.swift */; };
 		DC9DC763A840BA44974717FF /* JSONTree.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7249B5FBCE0C669E84FA832B /* JSONTree.swift */; };
 		E3E8E0A3DA202FC967F9B2CA /* BrowserShortcut.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4D29A94D2708F3295641B23 /* BrowserShortcut.swift */; };
 		E61DDCC2F402494728F9BA9D /* PackLensApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B3538D72AA8097508DB13DA /* PackLensApp.swift */; };
@@ -115,6 +121,8 @@
 		7249B5FBCE0C669E84FA832B /* JSONTree.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = JSONTree.swift; path = Viewer/Core/JSONTree.swift; sourceTree = "<group>"; };
 		74E542E7B1DF5516DFF9B23F /* Tree.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Tree.swift; path = Viewer/Core/Tree.swift; sourceTree = "<group>"; };
 		79589938B5E1B206F2210993 /* ArchiveReader.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ArchiveReader.swift; path = Viewer/Core/ArchiveReader.swift; sourceTree = "<group>"; };
+		CE089938B5E1B206F2210993 /* SigningDocument.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SigningDocument.swift; path = Viewer/Core/SigningDocument.swift; sourceTree = "<group>"; };
+		CE189938B5E1B206F2210993 /* SigningView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SigningView.swift; path = Viewer/UI/SigningView.swift; sourceTree = "<group>"; };
 		7B3538D72AA8097508DB13DA /* PackLensApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PackLensApp.swift; path = Viewer/PackLensApp.swift; sourceTree = "<group>"; };
 		7C04FF3D0419AE1AD9EDC4BC /* WindowDropTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WindowDropTests.swift; path = Tests/WindowDropTests.swift; sourceTree = "<group>"; };
 		7E64BD169F6B3BDA51A09908 /* ArchiveBridge.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = ArchiveBridge.h; path = Viewer/Core/ArchiveBridge.h; sourceTree = "<group>"; };
@@ -239,6 +247,8 @@
 				CAD31F09411C1E260A1B98F2 /* PackageDrop.swift */,
 				7E64BD169F6B3BDA51A09908 /* ArchiveBridge.h */,
 				79589938B5E1B206F2210993 /* ArchiveReader.swift */,
+				CE089938B5E1B206F2210993 /* SigningDocument.swift */,
+				CE189938B5E1B206F2210993 /* SigningView.swift */,
 				EC48DF21B49EC555AD6D1F48 /* DocumentPreview.swift */,
 				B6831E607D7D529D594BFD9C /* Manifest.swift */,
 				2F4F71EC4E5687DB9DD1F0A8 /* Analysis.swift */,
@@ -409,6 +419,8 @@
 				06C681749CCFE0D31E006977 /* TextPane.swift in Sources */,
 				62D012BBB28B48056F2463B7 /* PropertyTable.swift in Sources */,
 				684EEDC9CB236C25973F8BB0 /* ArchiveReader.swift in Sources */,
+				CE0EEDC9CB236C25973F8BB0 /* SigningDocument.swift in Sources */,
+				CE1EEDC9CB236C25973F8BB0 /* SigningView.swift in Sources */,
 				104FF83A79221B36658AF1C5 /* DocumentPreview.swift in Sources */,
 				F4238BF5AD230015ABF27690 /* Manifest.swift in Sources */,
 				5D34EC527CF445DDEF682406 /* Analysis.swift in Sources */,
@@ -441,6 +453,8 @@
 				AE45BCF2F97B8B5DDFF568A1 /* TextPane.swift in Sources */,
 				FAC5BCF2F97B8B5DDFF568A1 /* PropertyTable.swift in Sources */,
 				2F1402B395EFB4D9FA62C8F7 /* ArchiveReader.swift in Sources */,
+				CE0402B395EFB4D9FA62C8F7 /* SigningDocument.swift in Sources */,
+				CE1402B395EFB4D9FA62C8F7 /* SigningView.swift in Sources */,
 				60B69B76020602D3249D0685 /* DocumentPreview.swift in Sources */,
 				7DBBD9C21FC733A57B2DFD40 /* Manifest.swift in Sources */,
 				68B73183234929431B25FF15 /* Analysis.swift in Sources */,
@@ -472,6 +486,8 @@
 				E61DDCC2F402494728F9BA9D /* PackLensApp.swift in Sources */,
 				A3481A9E9367050C6D979BA8 /* PackageDrop.swift in Sources */,
 				D6AB8FFE7E8BDD7E444D824C /* ArchiveReader.swift in Sources */,
+				CE0B8FFE7E8BDD7E444D824C /* SigningDocument.swift in Sources */,
+				CE1B8FFE7E8BDD7E444D824C /* SigningView.swift in Sources */,
 				6959807E762557A85000D258 /* DocumentPreview.swift in Sources */,
 				5DDEC01B807ACFCD25553A49 /* Manifest.swift in Sources */,
 				56D3925A4B8313A1BE8C890B /* Analysis.swift in Sources */,

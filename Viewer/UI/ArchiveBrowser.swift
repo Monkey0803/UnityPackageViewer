@@ -5,8 +5,13 @@ import UniformTypeIdentifiers
 @MainActor
 final class Session: ObservableObject {
     @Published var archive: Archive?
-    var source: URL? { archive?.source }
+    @Published private(set) var signing: (url: URL, document: SigningDocument)?
+    var source: URL? { signing?.url ?? archive?.source }
 
+    private enum Loaded: Sendable {
+        case archive(Archive, [Node])
+        case signing(SigningDocument)
+    }
     #if !QUICK_LOOK
     let focusPathSearch = PassthroughSubject<Void, Never>()
     @Published var comparisons = [ComparisonLevel]()
@@ -43,6 +48,7 @@ final class Session: ObservableObject {
     func copyForWindow() -> Session {
         let copy = Session()
         copy.archive = archive
+        copy.signing = signing
         copy.nodes = nodes
         copy.selection = selection
         copy.parents = parents
@@ -88,16 +94,19 @@ final class Session: ObservableObject {
         busy = "正在读取资源…"
         let current = archive
         let limit = self.limit
-        let work = Task.detached(priority: .userInitiated) { () throws -> (Archive, [Node]) in
+        let work = Task.detached(priority: .userInitiated) { () throws -> Loaded in
+            if nested == nil, SigningDocument.supports(url.lastPathComponent) {
+                return .signing(try SigningDocument.load(url))
+            }
             let a: Archive
             if let current, let nested { a = try current.nested(nested) }
             else { a = try Archive(url, limit: limit) }
-            return (a, Node.tree(a.entries))
+            return .archive(a, Node.tree(a.entries))
         }
         operation = Task {
             defer { busy = nil; loadingName = nil; operation = nil }
             do {
-                let (a, tree) = try await withTaskCancellationHandler { try await work.value }
+                let loaded = try await withTaskCancellationHandler { try await work.value }
                     onCancel: { work.cancel() }
                 try Task.checkCancellation()
                 if let current, let nested {
@@ -112,8 +121,19 @@ final class Session: ObservableObject {
                 expanded.removeAll()
                 query = ""
                 selection = nil
-                nodes = tree
-                archive = a
+                let a: Archive
+                switch loaded {
+                case .signing(let document):
+                    archive = nil
+                    nodes = []
+                    signing = (url, document)
+                    return
+                case .archive(let value, let tree):
+                    signing = nil
+                    nodes = tree
+                    archive = value
+                    a = value
+                }
                 let primary = a.entries.first {
                     (a.format == .ipa && $0.path.hasPrefix("Payload/") && $0.path.hasSuffix(".app/Info.plist") &&
                         $0.path.split(separator: "/").count == 3) ||

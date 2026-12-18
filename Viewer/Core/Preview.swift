@@ -58,6 +58,8 @@ final class PropertyNode: Sendable {
 }
 
 enum Preview: Sendable {
+    case signing(SigningDocument)
+    case restricted(String)
     case text(String, formatted: String?, truncated: Bool)
     case table([[String]], String)
     case markdown(AttributedString, String)
@@ -66,6 +68,11 @@ enum Preview: Sendable {
     case hex(String, Bool)
 
     static func load(_ archive: Archive, _ slice: Slice, name: String) -> Self {
+        if SigningDocument.supports(name) {
+            guard slice.size <= SigningDocument.limit else { return .restricted(SigningDocument.tooLarge.message) }
+            do { return .signing(try SigningDocument.parse(archive.read(slice), name: name)) }
+            catch { return .restricted(error.localizedDescription) }
+        }
         let ext = (name as NSString).pathExtension.lowercased()
         if slice.size <= 64 << 20, ["png","jpg","jpeg","webp","gif","tif","tiff","heic","bmp","ico"].contains(ext),
            let source = CGImageSourceCreateWithData(archive.read(slice) as CFData, nil),
@@ -80,6 +87,7 @@ enum Preview: Sendable {
             return .image(image, w, h)
         }
         let data = archive.read(slice, maximum: 1 << 20)
+        if SigningDocument.containsPrivateKey(data) { return .restricted(SigningDocument.privateKey.message) }
         let truncated = data.count < slice.size
         if !truncated, ["plist","entitlements"].contains(ext),
            let value = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),

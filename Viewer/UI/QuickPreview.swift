@@ -27,7 +27,12 @@ struct QuickPreview: View {
                 }.padding(10).background(.orange.opacity(0.09))
             }
             ZStack {
-                if let archive = session.archive {
+                if let signing = session.signing {
+                    VStack(spacing: 0) {
+                        SigningView(document: signing.document, showName: false).id(signing.document.id)
+                        openInWindow.padding(8)
+                    }
+                } else if let archive = session.archive {
                     browser(archive).id(ObjectIdentifier(archive)).transition(.opacity)
                 } else if session.busy == nil {
                     welcome.transition(.opacity)
@@ -71,7 +76,7 @@ struct QuickPreview: View {
     private var header: some View {
         HStack(spacing: 8) {
             PackLensLogo(size: 22)
-            Text(session.loadingName ?? session.archive?.displayName ?? "PackLens")
+            Text(session.loadingName ?? session.signing?.document.name ?? session.archive?.displayName ?? "PackLens")
                 .font(.headline).lineLimit(1).truncationMode(.middle)
             Spacer()
             Button { menu?.choose() } label: { Label("打开…", systemImage: "folder").shortcutHint(.open) }

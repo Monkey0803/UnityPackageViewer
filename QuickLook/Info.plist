@@ -24,6 +24,12 @@
                 <string>public.android-app-package</string>
                 <string>public.android-app-bundle</string>
                 <string>com.apple.itunes.ipa</string>
+                <string>local.unitypackageviewer.p7b</string>
+                <string>com.apple.mobileprovision</string>
+                <string>com.apple.provisionprofile</string>
+                <string>public.x509-certificate</string>
+                <string>public.x509-printable-encoded-archive</string>
+                <string>com.apple.configurator.certificate</string>
             </array>
         </dict>
     </dict>

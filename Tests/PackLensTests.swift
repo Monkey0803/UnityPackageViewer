@@ -924,3 +924,130 @@ extension PackLensTests {
         XCTAssertFalse(fm.fileExists(atPath: temp.appendingPathComponent("example.bin").path))
     }
 }
+
+extension PackLensTests {
+    private func tool(_ name: String, _ args: [String], input: String = "") throws {
+        let process = Process()
+        process.currentDirectoryURL = temp
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/" + name)
+        process.arguments = args
+        let pipe = Pipe()
+        process.standardInput = pipe
+        try process.run()
+        try pipe.fileHandleForWriting.write(contentsOf: Data(input.utf8))
+        try pipe.fileHandleForWriting.close()
+        process.waitUntilExit()
+        if process.terminationStatus != 0 { throw ViewerError("样本创建失败：\(name)") }
+    }
+
+    private func makeCertificate(_ name: String = "demo") throws -> Data {
+        try tool("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "14",
+                             "-subj", "/O=PackLens Tests/CN=" + name, "-keyout", name + ".key", "-out", name + ".pem"])
+        try tool("openssl", ["x509", "-in", name + ".pem", "-outform", "DER", "-out", name + ".cer"])
+        return try Data(contentsOf: temp.appendingPathComponent(name + ".cer"))
+    }
+
+    private func signedProfile(_ bytes: Data, name: String) throws -> URL {
+        try bytes.write(to: temp.appendingPathComponent("body"))
+        try tool("openssl", ["smime", "-sign", "-binary", "-nodetach", "-in", "body", "-signer", "demo.pem",
+                             "-inkey", "demo.key", "-outform", "DER", "-out", name])
+        return temp.appendingPathComponent(name)
+    }
+
+    func testSigningDatesAndLimits() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        for (seconds, status) in [(0.0, SigningValidity.Status.expired), (-1, .expired),
+                                  (30 * 86400, .soon), (30 * 86400 + 1, .valid)] {
+            XCTAssertEqual(SigningValidity(start: nil, end: now.addingTimeInterval(seconds)).status(at: now), status)
+        }
+        XCTAssertEqual(SigningValidity(start: now.addingTimeInterval(1), end: nil).status(at: now), .pending)
+        XCTAssertNil(SigningValidity(start: nil, end: nil).status(at: now))
+        XCTAssertThrowsError(try SigningDocument.parse(Data("invalid".utf8), name: "broken.cer"))
+        XCTAssertThrowsError(try SigningDocument.parse(Data(count: SigningDocument.limit + 1), name: "large.pem"))
+        for ext in SigningDocument.extensions {
+            let url = temp.appendingPathComponent("TEST." + ext.uppercased())
+            XCTAssertTrue(PackageDrop.accepts(url))
+            XCTAssertNil(ArchiveFormat.detect(url.lastPathComponent))
+        }
+        XCTAssertFalse(PackageDrop.accepts(temp.appendingPathComponent("key.p12")))
+    }
+
+    func testCertificateFormatsAndPrivateKeyProtection() throws {
+        let der = try makeCertificate()
+        _ = try makeCertificate("other")
+        let one = try SigningDocument.parse(der, name: "sample.crt")
+        let cert = try XCTUnwrap(one.certificates.first)
+        XCTAssertTrue(cert.fields.contains { $0.value == "PackLens Tests" })
+        XCTAssertTrue(cert.fields.contains { $0.value.contains("2048") })
+        XCTAssertEqual(cert.sha256.count, 95)
+        XCTAssertEqual(cert.validity.status(at: Date()), .soon)
+        let key = try Data(contentsOf: temp.appendingPathComponent("demo.key"))
+        let pem = try Data(contentsOf: temp.appendingPathComponent("demo.pem"))
+        let other = try Data(contentsOf: temp.appendingPathComponent("other.pem"))
+        XCTAssertThrowsError(try SigningDocument.parse(key, name: "key.pem"))
+        let mixed = try SigningDocument.parse(key + pem + other, name: "mixed.pem")
+        XCTAssertTrue(mixed.skippedKey)
+        XCTAssertEqual(mixed.certificates.count, 2)
+        XCTAssertFalse(mixed.certificates.contains { $0.pem.contains("PRIVATE KEY") })
+        XCTAssertEqual(mixed.certificates.first?.sha256, cert.sha256)
+        try tool("openssl", ["crl2pkcs7", "-nocrl", "-certfile", "demo.pem", "-certfile", "other.pem",
+                             "-outform", "DER", "-out", "collection.p7b"])
+        let collection = try SigningDocument.load(temp.appendingPathComponent("collection.p7b"))
+        XCTAssertEqual(collection.certificates.count, 2)
+        XCTAssertNil(collection.profile)
+        let old = try Archive(package("old.zip", files: ["mix.pem": key + pem]))
+        let new = try Archive(package("new.zip", files: ["mix.pem": other]))
+        let comparison = try PackageComparison(old: old, new: new)
+        let file = try XCTUnwrap(comparison.files.first)
+        XCTAssertThrowsError(try comparison.difference(file, metadata: false))
+        let slice = try XCTUnwrap(file.old?.asset)
+        guard case .signing(let preview) = Preview.load(old, slice, name: "mix.pem") else { return XCTFail() }
+        XCTAssertEqual(preview.certificates.count, 1)
+        guard case .restricted = Preview.load(old, slice, name: "key.txt") else { return XCTFail() }
+    }
+
+    @MainActor
+    func testSigningProfilesAndSessionTransfer() async throws {
+        let der = try makeCertificate()
+        let session = Session()
+        for type in ["debug", "release"] {
+            var profile: [String: Any] = [
+                "type": type, "bundle-info": ["bundle-name": "org.example.demo", "app-identifier": "example"],
+                "validity": ["not-before": 1700000000, "not-after": 1900000000000],
+                "permissions": ["restricted-permissions": ["test.permission"]], "acls": ["allowed-acls": ["test.acl"]]
+            ]
+            if type == "debug" { profile["debug-info"] = ["device-ids": ["DEMO-ID"]] }
+            let url = try signedProfile(JSONSerialization.data(withJSONObject: profile), name: type + ".p7b")
+            session.load(url)
+            await session.operation?.value
+            XCTAssertNil(session.error)
+            let doc = try XCTUnwrap(session.signing?.document)
+            let info = try XCTUnwrap(doc.profile)
+            XCTAssertEqual(info.devices.count, type == "debug" ? 1 : 0)
+            XCTAssertEqual(info.permissions.count, 2)
+            XCTAssertEqual(info.validity.end?.timeIntervalSince1970, 1900000000)
+            XCTAssertEqual(session.copyForWindow().signing?.document.id, doc.id)
+            XCTAssertNil(session.archive)
+            guard case .json = info.source else { return XCTFail() }
+        }
+        let apple: [String: Any] = [
+            "Name": "Demo", "TeamIdentifier": ["TEAM"], "ProvisionsAllDevices": true,
+            "DeveloperCertificates": [der], "ExpirationDate": Date(timeIntervalSince1970: 1900000000),
+            "Entitlements": ["application-identifier": "TEAM.org.example.demo", "get-task-allow": false]
+        ]
+        let bytes = try PropertyListSerialization.data(fromPropertyList: apple, format: .binary, options: 0)
+        let url = try signedProfile(bytes, name: "Mac.provisionprofile")
+        let doc = try SigningDocument.load(url)
+        XCTAssertEqual(doc.certificates.count, 1)
+        XCTAssertTrue(doc.profile?.fields.contains { $0.value == "org.example.demo" } == true)
+        guard case .plist = doc.profile?.source else { return XCTFail() }
+        let path = "Payload/Demo.app/embedded.mobileprovision"
+        session.load(try package("signed.ipa", files: [path: Data(contentsOf: url)]))
+        await session.operation?.value
+        XCTAssertNil(session.signing)
+        let archive = try XCTUnwrap(session.archive)
+        let slice = try XCTUnwrap(archive.selection(path).first?.asset)
+        guard case .signing(let nested) = Preview.load(archive, slice, name: path) else { return XCTFail() }
+        XCTAssertEqual(nested.profile?.kind, "Apple Profile")
+    }
+}

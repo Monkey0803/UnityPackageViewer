@@ -2,9 +2,7 @@ import Foundation
 import UniformTypeIdentifiers
 
 enum PackageDrop {
-    static func accepts(_ url: URL) -> Bool {
-        url.isFileURL && !url.hasDirectoryPath && ArchiveFormat.detect(url.lastPathComponent) != nil
-    }
+    static func accepts(_ url: URL) -> Bool { ViewerFile.accepts(url) }
 
     static func receive(_ provider: NSItemProvider,
                         completion: @escaping @MainActor @Sendable (Result<URL, ViewerError>) -> Void) {
@@ -14,7 +12,7 @@ enum PackageDrop {
                accepts(url) {
                 result = .success(url)
             } else {
-                result = .failure(ViewerError("请拖入支持的本地开发包或压缩包"))
+                result = .failure(ViewerError("请拖入支持的归档、描述文件或证书"))
             }
             Task { @MainActor in completion(result) }
         }

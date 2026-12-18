@@ -475,3 +475,39 @@ extension WindowDropTests {
     XCTAssertEqual(text.string, source)
   }
 }
+
+extension WindowDropTests {
+  func testSigningPreviewInBothAppearances() async throws {
+    _ = NSApplication.shared
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".p7b")
+    try Data(#"{"bundle-info":{"bundle-name":"org.example.demo"},"debug-info":{"device-ids":["TEST-ONLY"]}}"#.utf8).write(to: file)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let target = window()
+    defer { target.close() }
+    let session = Session()
+    session.load(file)
+    await session.operation?.value
+    XCTAssertNil(session.error)
+    let doc = try XCTUnwrap(session.signing?.document)
+    for appearance in [NSAppearance.Name.aqua, NSAppearance.Name.darkAqua] {
+      target.appearance = NSAppearance(named: appearance)
+      for width: CGFloat in [280, 820] {
+        let host = NSHostingView(rootView: SigningView(document: doc))
+        target.contentView = host
+        target.setContentSize(NSSize(width: width, height: 420))
+        await Task.yield()
+        target.layoutIfNeeded()
+        XCTAssertEqual(host.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), appearance)
+        XCTAssertNotNil(visibleCenter(of: NSScrollView.self, in: host))
+        XCTAssertEqual(host.bounds.width, width, accuracy: 1)
+        let center = try XCTUnwrap(visibleCenter(of: NSScrollView.self, in: host))
+        XCTAssertEqual(host.convert(center, from: nil).x, width / 2, accuracy: 1)
+      }
+    }
+    let menu = NSHostingView(rootView: QuickPreview(session: session, settings: AppSettings(),
+      menu: nil, animated: false, anchor: .top).frame(width: 820, height: 540))
+    target.contentView = menu
+    target.layoutIfNeeded()
+    XCTAssertNotNil(visibleCenter(of: NSScrollView.self, in: menu))
+  }
+}
