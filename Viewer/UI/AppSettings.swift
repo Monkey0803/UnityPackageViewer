@@ -47,7 +47,7 @@ struct PreferenceItems: View {
         Toggle("在菜单栏中显示", isOn: $settings.showMenuBar)
         Toggle("登录时自动启动", isOn: Binding(
             get: { settings.loginStatus == .enabled || settings.loginStatus == .requiresApproval },
-            set: settings.setLogin))
+            set: { enabled in settings.setLogin(enabled) }))
         if settings.loginStatus == .requiresApproval {
             Button("前往系统设置批准登录项…") { SMAppService.openSystemSettingsLoginItems() }
         }
